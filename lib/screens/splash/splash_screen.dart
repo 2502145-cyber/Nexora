@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart'; // 2026-12-10
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../providers/auth_provider.dart'; // 2026-12-10
 import '../auth/auth_screen.dart';
+import '../shell/main_shell.dart'; // 2026-12-10
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -15,8 +18,12 @@ class _SplashScreenState extends State<SplashScreen> {
     super.initState();
     Future.delayed(const Duration(milliseconds: 1500), () {
       if (!mounted) return;
+      // 2026-12-10: a remembered user skips the login screen
+      final loggedIn = !context.read<AuthProvider>().isGuest;
       Navigator.pushReplacement(
-          context, MaterialPageRoute(builder: (_) => const AuthScreen()));
+          context,
+          MaterialPageRoute(
+              builder: (_) => loggedIn ? const MainShell() : const AuthScreen()));
     });
   }
 

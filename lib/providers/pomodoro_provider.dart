@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart'; // 2026-11-21: was foundation.dart; material needed for the banner
+import '../core/services/storage_service.dart'; // 2026-12-10
 import '../core/theme/app_colors.dart'; // 2026-11-21
 import '../core/utils/messenger.dart'; // 2026-11-21
 import '../models/pomodoro_session.dart';
@@ -8,12 +9,15 @@ import 'auth_provider.dart';
 import 'task_provider.dart'; // 2026-11-21
 
 class PomodoroProvider extends ChangeNotifier {
-  PomodoroProvider(this._auth, this._tasks) { // 2026-11-21: added _tasks
-    remaining = focusMin * 60;
+  // 2026-12-10: now gets storage and loads saved history and timer lengths
+  PomodoroProvider(this._auth, this._tasks, this._storage) {
+    _data.addAll(_storage.loadHistory());
+    _loadDurations();
     _auth.addListener(_onAuthChanged);
   }
   final AuthProvider _auth;
   final TaskProvider _tasks; // 2026-11-21
+  final StorageService _storage; // 2026-12-10
   final Map<String, List<PomodoroSession>> _data = {};
   int focusMin = 25, breakMin = 5, remaining = 0;
   bool isFocus = true, running = false;
@@ -23,19 +27,32 @@ class PomodoroProvider extends ChangeNotifier {
   // 2026-11-21: the active task, or null if none selected or it was deleted
   Task? get activeTask => activeTaskId == null ? null : _tasks.byId(activeTaskId!);
 
-  // 2026-11-21: play button on a task; tapping the active task again deselects it
-  // 2026-11-22: restored. Selects the task for the timer without starting it; tapping again deselects
-void toggleActive(String id) {
-  activeTaskId = activeTaskId == id ? null : id;
-  notifyListeners();
-}
+  // 2026-11-22: Selects the task for the timer without starting it; tapping again deselects
+  void toggleActive(String id) {
+    activeTaskId = activeTaskId == id ? null : id;
+    notifyListeners();
+  }
+
+  // 2026-11-22: the x on the "Working on" chip
+  void clearActive() {
+    activeTaskId = null;
+    notifyListeners();
+  }
+
+  // 2026-12-10: this account's timer lengths (25 and 5 if none saved)
+  void _loadDurations() {
+    final saved = _storage.loadDurations(_auth.ownerKey);
+    focusMin = saved?.focus ?? 25;
+    breakMin = saved?.rest ?? 5;
+    remaining = total;
+  }
 
   void _onAuthChanged() {
     _timer?.cancel();
     running = false;
     isFocus = true;
     activeTaskId = null; // 2026-11-21: no carry-over between accounts
-    remaining = focusMin * 60;
+    _loadDurations(); // 2026-12-10
     notifyListeners();
   }
 
@@ -77,12 +94,28 @@ void toggleActive(String id) {
     notifyListeners();
   }
 
+  // 2026-11-22: skip a break and go straight to focus (focus sessions can't be skipped)
+  void skip() {
+    if (isFocus) return;
+    final wasRunning = running;
+    _timer?.cancel();
+    running = false;
+    isFocus = true;
+    remaining = total;
+    if (wasRunning) {
+      start();
+    } else {
+      notifyListeners();
+    }
+  }
+
   void _finish() {
     _timer?.cancel();
     running = false;
     if (isFocus) {
       (_data[_auth.ownerKey] ??= [])
           .add(PomodoroSession(DateTime.now(), focusMin, activeTaskId)); // 2026-11-21: stores the task id
+      _storage.saveHistory(_data); // 2026-12-10
       // 2026-11-21: credit the active task and auto-tick it if it hit its target
       final task = activeTask;
       if (task != null && _tasks.recordPomodoro(task)) {
@@ -129,6 +162,7 @@ void toggleActive(String id) {
   void setDurations({int? focus, int? rest}) {
     focusMin = focus ?? focusMin;
     breakMin = rest ?? breakMin;
+    _storage.saveDurations(_auth.ownerKey, focusMin, breakMin); // 2026-12-10
     _timer?.cancel();
     running = false;
     remaining = total;
@@ -138,6 +172,9 @@ void toggleActive(String id) {
   void transfer(String from, String to) {
     final moved = _data.remove(from);
     if (moved != null) (_data[to] ??= []).addAll(moved);
+    _storage.saveHistory(_data); // 2026-12-10
+    _storage.moveDurations(from, to); // 2026-12-10
+    if (to == _auth.ownerKey) _loadDurations(); // 2026-12-10: apply the guest's lengths
     notifyListeners();
   }
 
@@ -147,52 +184,4 @@ void toggleActive(String id) {
     _timer?.cancel();
     super.dispose();
   }
-  // 2026-11-22: play button on a task: select it and start, pause or resume the timer
-void playTask(String id) {
-  final task = _tasks.byId(id);
-  if (task == null) return;
-  if (activeTaskId == id && running && isFocus) {
-    pause(); // tapping the running task again pauses it
-    return;
-  }
-  final switching = activeTaskId != id && running && isFocus;
-  activeTaskId = id;
-  if (!isFocus) {
-    // during a break: skip it and go straight to focus
-    _timer?.cancel();
-    running = false;
-    isFocus = true;
-    remaining = total;
-  }
-  if (!running) {
-    start();
-  } else {
-    notifyListeners();
-  }
-  if (switching) {
-    messengerKey.currentState
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Now working on "${task.title}"')));
-  }
-}
-
-// 2026-11-22: the x on the "Working on" chip
-void clearActive() {
-  activeTaskId = null;
-  notifyListeners();
-}
-// 2026-11-22: skip a break and go straight to focus (focus sessions can't be skipped)
-void skip() {
-  if (isFocus) return;
-  final wasRunning = running;
-  _timer?.cancel();
-  running = false;
-  isFocus = true;
-  remaining = total;
-  if (wasRunning) {
-    start();
-  } else {
-    notifyListeners();
-  }
-}
 }

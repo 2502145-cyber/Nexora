@@ -1,0 +1,97 @@
+// 2026-12-10: new file. The only place that reads or writes saved data.
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../models/app_user.dart';
+import '../../models/pomodoro_session.dart'; // 2026-12-10
+import '../../models/task.dart'; // 2026-12-10
+
+class StorageService {
+  StorageService(this._prefs);
+  final SharedPreferences _prefs;
+
+  static const _usersKey = 'users';
+  static const _sessionKey = 'session';
+  static const _tasksKey = 'tasks'; // 2026-12-10
+  static const _historyKey = 'history'; // 2026-12-10
+  static const _durationsKey = 'durations'; // 2026-12-10
+
+  static Future<StorageService> create() async =>
+      StorageService(await SharedPreferences.getInstance());
+
+  // ---------- accounts ----------
+
+  List<AppUser> loadUsers() {
+    final text = _prefs.getString(_usersKey);
+    if (text == null) return [];
+    return (jsonDecode(text) as List)
+        .map((j) => AppUser.fromJson(j as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> saveUsers(List<AppUser> users) =>
+      _prefs.setString(_usersKey, jsonEncode(users.map((u) => u.toJson()).toList()));
+
+  // The username of whoever is logged in (null = nobody)
+  String? loadSession() => _prefs.getString(_sessionKey);
+
+  Future<void> saveSession(String? username) => username == null
+      ? _prefs.remove(_sessionKey)
+      : _prefs.setString(_sessionKey, username);
+
+  // ---------- 2026-12-10: tasks and history, grouped by owner ----------
+
+  Map<String, List<Task>> loadTasks() => _loadLists(_tasksKey, Task.fromJson);
+
+  Future<void> saveTasks(Map<String, List<Task>> data) =>
+      _saveLists(_tasksKey, data, (t) => t.toJson());
+
+  Map<String, List<PomodoroSession>> loadHistory() =>
+      _loadLists(_historyKey, PomodoroSession.fromJson);
+
+  Future<void> saveHistory(Map<String, List<PomodoroSession>> data) =>
+      _saveLists(_historyKey, data, (s) => s.toJson());
+
+  // ---------- 2026-12-10: timer lengths, one pair per owner ----------
+
+  ({int focus, int rest})? loadDurations(String owner) {
+    final d = _loadMap(_durationsKey)[owner];
+    if (d == null) return null;
+    return (focus: d['focus'] as int, rest: d['rest'] as int);
+  }
+
+  Future<void> saveDurations(String owner, int focus, int rest) {
+    final all = _loadMap(_durationsKey);
+    all[owner] = {'focus': focus, 'rest': rest};
+    return _prefs.setString(_durationsKey, jsonEncode(all));
+  }
+
+  // used when a guest registers
+  Future<void> moveDurations(String from, String to) async {
+    final all = _loadMap(_durationsKey);
+    final moved = all.remove(from);
+    if (moved == null) return;
+    all[to] = moved;
+    await _prefs.setString(_durationsKey, jsonEncode(all));
+  }
+
+  // ---------- 2026-12-10: shared helpers ----------
+
+  Map<String, dynamic> _loadMap(String key) {
+    final text = _prefs.getString(key);
+    return text == null ? {} : jsonDecode(text) as Map<String, dynamic>;
+  }
+
+  // JSON text -> {owner: [objects]}
+  Map<String, List<T>> _loadLists<T>(
+          String key, T Function(Map<String, dynamic>) fromJson) =>
+      _loadMap(key).map((owner, list) => MapEntry(owner,
+          (list as List).map((j) => fromJson(j as Map<String, dynamic>)).toList()));
+
+  // {owner: [objects]} -> JSON text
+  Future<void> _saveLists<T>(String key, Map<String, List<T>> data,
+          Map<String, dynamic> Function(T) toJson) =>
+      _prefs.setString(
+          key,
+          jsonEncode(data.map(
+              (owner, list) => MapEntry(owner, list.map(toJson).toList()))));
+}

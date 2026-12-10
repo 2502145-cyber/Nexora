@@ -9,6 +9,8 @@ dependencies:
     sdk: flutter
   provider: ^6.1.2
   fl_chart: ^0.69.0
+  cryptography: ^2.7.0 # 2026-12-10: PBKDF2 password hashing
+  shared_preferences: ^2.3.0 # 2026-12-10: saves accounts and the login session
 flutter:
   uses-material-design: true
   fonts:

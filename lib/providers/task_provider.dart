@@ -1,12 +1,16 @@
 import 'package:flutter/foundation.dart';
+import '../core/services/storage_service.dart'; // 2026-12-10
 import '../models/task.dart';
 import 'auth_provider.dart';
 
 class TaskProvider extends ChangeNotifier {
-  TaskProvider(this._auth) {
+  // 2026-12-10: now gets storage and loads saved tasks
+  TaskProvider(this._auth, this._storage) {
+    _data.addAll(_storage.loadTasks());
     _auth.addListener(notifyListeners); // 2026-11-21: refresh when the account changes
   }
   final AuthProvider _auth;
+  final StorageService _storage; // 2026-12-10
   final Map<String, List<Task>> _data = {};
 
   List<Task> get list => _data[_auth.ownerKey] ?? [];
@@ -19,20 +23,26 @@ class TaskProvider extends ChangeNotifier {
     return null;
   }
 
+  // 2026-12-10: every change is saved first, then the screens are updated
+  void _changed() {
+    _storage.saveTasks(_data);
+    notifyListeners();
+  }
+
   void add(String title, {int target = 0}) { // 2026-11-21: added target
     (_data[_auth.ownerKey] ??= [])
         .add(Task(DateTime.now().microsecondsSinceEpoch.toString(), title, target: target));
-    notifyListeners();
+    _changed();
   }
 
   void toggle(Task t) {
     t.done = !t.done;
-    notifyListeners();
+    _changed();
   }
 
   void remove(Task t) {
     _data[_auth.ownerKey]?.remove(t);
-    notifyListeners();
+    _changed();
   }
 
   // 2026-11-21: adds one finished Pomodoro; returns true if the task just auto-ticked
@@ -40,28 +50,28 @@ class TaskProvider extends ChangeNotifier {
     t.completed++;
     final ticked = t.target > 0 && t.completed >= t.target && !t.done;
     if (ticked) t.done = true;
-    notifyListeners();
+    _changed();
     return ticked;
   }
 
   // 2026-11-21: banner "Undo": reopen the task
   void undoAutoTick(Task t) {
     t.done = false;
-    notifyListeners();
+    _changed();
   }
 
   // 2026-11-21: banner "+1 Pomodoro": raise the target by one and reopen the task
   void extend(Task t) {
     t.target++;
     t.done = false;
-    notifyListeners();
+    _changed();
   }
 
   // Guest -> User: carry everything over on registration.
   void transfer(String from, String to) {
     final moved = _data.remove(from);
     if (moved != null) (_data[to] ??= []).addAll(moved);
-    notifyListeners();
+    _changed();
   }
 
   @override

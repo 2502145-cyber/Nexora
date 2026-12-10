@@ -16,25 +16,48 @@ class AuthScreen extends StatefulWidget {
 
 class _AuthScreenState extends State<AuthScreen> {
   final _form = GlobalKey<FormState>();
+  final _name = TextEditingController(); // 2026-12-10
   final _user = TextEditingController();
   final _pass = TextEditingController();
+  final _confirm = TextEditingController(); // 2026-12-10
   bool _login = true;
+  bool _busy = false; // 2026-12-10: true while hashing, blocks double taps
+
+  // 2026-12-10: free the controllers when the screen closes
+  @override
+  void dispose() {
+    _name.dispose();
+    _user.dispose();
+    _pass.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
 
   void _go() => Navigator.pushReplacement(
       context, MaterialPageRoute(builder: (_) => const MainShell()));
 
-  void _submit() {
-    if (!_form.currentState!.validate()) return;
+  // 2026-12-10: async, because hashing takes a moment
+  Future<void> _submit() async {
+    if (_busy || !_form.currentState!.validate()) return;
+    // read providers before the await
     final auth = context.read<AuthProvider>();
-    final u = _user.text.trim(), p = _pass.text;
-    final err = _login ? auth.login(u, p) : auth.register(u, p);
+    final tasks = context.read<TaskProvider>();
+    final pomo = context.read<PomodoroProvider>();
+    final registering = !_login;
+    setState(() => _busy = true);
+    final err = registering
+        ? await auth.register(_name.text, _user.text, _pass.text)
+        : await auth.login(_user.text, _pass.text);
+    if (!mounted) return;
+    setState(() => _busy = false);
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
       return;
     }
-    if (!_login) {
-      context.read<TaskProvider>().transfer('guest', u);
-      context.read<PomodoroProvider>().transfer('guest', u);
+    if (registering) {
+      // 2026-12-10: ownerKey is the cleaned (lowercase) username
+      tasks.transfer('guest', auth.ownerKey);
+      pomo.transfer('guest', auth.ownerKey);
     }
     _go();
   }
@@ -51,30 +74,55 @@ class _AuthScreenState extends State<AuthScreen> {
                   const Icon(Icons.spa, size: 56, color: AppColors.primary),
                   const Text('Nexora', style: heading),
                   const SizedBox(height: 24),
+                  // 2026-12-10: full name, only when registering
+                  if (!_login) ...[
+                    TextFormField(
+                        key: const ValueKey('name'),
+                        controller: _name,
+                        decoration: const InputDecoration(labelText: 'Full name'),
+                        validator: requiredField),
+                    const SizedBox(height: 12),
+                  ],
                   TextFormField(
+                      key: const ValueKey('user'),
                       controller: _user,
                       decoration: const InputDecoration(labelText: 'Username'),
-                      validator: requiredField),
+                      validator: _login ? requiredField : usernameField), // 2026-12-10
                   const SizedBox(height: 12),
                   TextFormField(
+                      key: const ValueKey('pass'),
                       controller: _pass,
                       obscureText: true,
                       decoration: const InputDecoration(labelText: 'Password'),
-                      validator: passwordField),
+                      validator: _login ? requiredField : passwordField), // 2026-12-10
+                  // 2026-12-10: confirm password, only when registering
+                  if (!_login) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                        key: const ValueKey('confirm'),
+                        controller: _confirm,
+                        obscureText: true,
+                        decoration: const InputDecoration(labelText: 'Confirm password'),
+                        validator: (v) => v == _pass.text ? null : 'Passwords do not match'),
+                  ],
                   const SizedBox(height: 20),
                   SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                          onPressed: _submit,
-                          child: Text(_login ? 'Log in' : 'Register'))),
+                          onPressed: _busy ? null : _submit,
+                          child: Text(_busy
+                              ? 'Please wait...'
+                              : (_login ? 'Log in' : 'Register')))),
                   TextButton(
-                      onPressed: () => setState(() => _login = !_login),
+                      onPressed: _busy ? null : () => setState(() => _login = !_login),
                       child: Text(_login ? 'New here? Register' : 'Have an account? Log in')),
                   OutlinedButton(
-                      onPressed: () {
-                        context.read<AuthProvider>().logout();
-                        _go();
-                      },
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              context.read<AuthProvider>().logout();
+                              _go();
+                            },
                       child: const Text('Continue as Guest')),
                 ]),
               ),
