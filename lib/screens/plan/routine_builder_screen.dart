@@ -34,6 +34,13 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
 
   int get _total => _blocks.fold<int>(0, (sum, b) => sum + b.seconds) * _rounds;
 
+  // 2026-12-19: Reps blocks have no length, so the total says "+ reps" when there are any
+  String get _totalText {
+    final hasReps = _blocks.any((b) => b.isReps);
+    if (!hasReps) return durationText(_total);
+    return _total == 0 ? 'reps only' : '${durationText(_total)} + reps';
+  }
+
   void _say(String message) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
@@ -128,7 +135,7 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   decoration: BoxDecoration(
                       color: AppColors.routineTint, borderRadius: BorderRadius.circular(20)),
-                  child: Text('Total ${durationText(_total)}',
+                  child: Text('Total $_totalText', // 2026-12-19: was durationText(_total)
                       style: const TextStyle(
                           color: AppColors.routine, fontWeight: FontWeight.w600)),
                 ),
@@ -240,11 +247,12 @@ class _BlockCard extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(block.name,
+                      Text(block.title, // 2026-12-19: for a Reps block this is "12 reps"
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-                      Text(durationText(block.seconds),
+                      // 2026-12-19: a Reps block has no length, it waits for Done
+                      Text(block.isReps ? 'Tap Done when finished' : durationText(block.seconds),
                           style: const TextStyle(color: AppColors.muted)),
                     ]),
                   ),
@@ -297,7 +305,11 @@ class _PaletteItem extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: color)),
-                Text(type == BlockType.custom ? 'Name it' : durationText(type.defaultSeconds),
+                // 2026-12-19: Reps shows its default count instead of "0 s"
+                Text(
+                    type == BlockType.custom
+                        ? 'Name it'
+                        : (type.hasReps ? '${type.defaultReps} reps' : durationText(type.defaultSeconds)),
                     style: const TextStyle(color: AppColors.muted, fontSize: 12)),
               ]),
             ),
@@ -321,6 +333,7 @@ class _BlockSheetState extends State<_BlockSheet> {
   late final _name = TextEditingController(text: widget.block.name);
   late int _min = widget.block.seconds ~/ 60;
   late int _sec = widget.block.seconds % 60;
+  late int _reps = widget.block.reps; // 2026-12-19
 
   @override
   void dispose() {
@@ -334,7 +347,8 @@ class _BlockSheetState extends State<_BlockSheet> {
         context,
         widget.block.copyWith(
           name: name.isEmpty ? widget.block.name : name,
-          seconds: _min * 60 + _sec,
+          seconds: widget.block.isReps ? 0 : _min * 60 + _sec, // 2026-12-19: a Reps block never has a length
+          reps: _reps,
         ));
   }
 
@@ -353,26 +367,39 @@ class _BlockSheetState extends State<_BlockSheet> {
               decoration: const InputDecoration(hintText: 'Block name'),
             ),
             const SizedBox(height: 12),
-            // a block can never be shorter than 5 seconds
-            Row(children: [
-              const Text('Minutes', style: TextStyle(color: AppColors.muted)),
-              const Spacer(),
-              NumberStepper(
-                  value: _min,
-                  min: _sec == 0 ? 1 : 0,
-                  max: 180,
-                  onChanged: (v) => setState(() => _min = v)),
-            ]),
-            Row(children: [
-              const Text('Seconds', style: TextStyle(color: AppColors.muted)),
-              const Spacer(),
-              NumberStepper(
-                  value: _sec,
-                  min: _min == 0 ? 5 : 0,
-                  max: 55,
-                  step: 5,
-                  onChanged: (v) => setState(() => _sec = v)),
-            ]),
+            // 2026-12-19: a Reps block is edited by its count, every other block by its length
+            if (widget.block.isReps)
+              Row(children: [
+                const Text('Reps', style: TextStyle(color: AppColors.muted)),
+                const Spacer(),
+                NumberStepper(
+                    value: _reps,
+                    min: 1,
+                    max: 200,
+                    onChanged: (v) => setState(() => _reps = v)),
+              ])
+            else ...[
+              // a block can never be shorter than 5 seconds
+              Row(children: [
+                const Text('Minutes', style: TextStyle(color: AppColors.muted)),
+                const Spacer(),
+                NumberStepper(
+                    value: _min,
+                    min: _sec == 0 ? 1 : 0,
+                    max: 180,
+                    onChanged: (v) => setState(() => _min = v)),
+              ]),
+              Row(children: [
+                const Text('Seconds', style: TextStyle(color: AppColors.muted)),
+                const Spacer(),
+                NumberStepper(
+                    value: _sec,
+                    min: _min == 0 ? 5 : 0,
+                    max: 55,
+                    step: 5,
+                    onChanged: (v) => setState(() => _sec = v)),
+              ]),
+            ],
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,

@@ -1,4 +1,5 @@
 // 2026-12-19: new file. Runs a routine: one ring for the current block, then the next block, and so on.
+// 2026-12-19: a Reps block shows the number of reps in the ring and a Done button instead of a timer.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
@@ -24,7 +25,8 @@ class RoutineRunScreen extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           title: const Text('End this routine?'),
-          content: const Text('The timer will stop and you will go back to Plan.'),
+          // 2026-12-19: says that what you did so far is kept
+          content: const Text('The timer will stop and you will go back to Plan. What you finished so far still counts.'),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep going')),
@@ -99,7 +101,7 @@ class RoutineRunScreen extends StatelessWidget {
                                 // the block name fades when the next block begins
                                 AnimatedSwitcher(
                                   duration: Motion.of(context),
-                                  child: Text(step.block.name,
+                                  child: Text(step.block.name, // 2026-12-19: the reps count is shown in the ring
                                       key: ValueKey(run.index),
                                       textAlign: TextAlign.center,
                                       style: heading),
@@ -112,13 +114,22 @@ class RoutineRunScreen extends StatelessWidget {
                                   colors: step.isRest
                                       ? const [AppColors.primary, Color(0xFF4ADE80)]
                                       : const [AppColors.routine, AppColors.routineSoft],
-                                  child: AnimatedOpacity(
-                                    opacity: paused ? 0.55 : 1,
-                                    duration: Motion.of(context),
-                                    child: Text('$mm:$ss',
-                                        style: digits.copyWith(
-                                            fontSize: 56, fontWeight: FontWeight.w400)),
-                                  ),
+                                  // 2026-12-19: a Reps block shows the number of reps, the others show the time
+                                  child: step.isReps
+                                      ? Column(mainAxisSize: MainAxisSize.min, children: [
+                                          Text('${step.block.reps}',
+                                              style: digits.copyWith(
+                                                  fontSize: 56, fontWeight: FontWeight.w400)),
+                                          Text(step.block.reps == 1 ? 'rep' : 'reps',
+                                              style: const TextStyle(color: AppColors.muted)),
+                                        ])
+                                      : AnimatedOpacity(
+                                          opacity: paused ? 0.55 : 1,
+                                          duration: Motion.of(context),
+                                          child: Text('$mm:$ss',
+                                              style: digits.copyWith(
+                                                  fontSize: 56, fontWeight: FontWeight.w400)),
+                                        ),
                                 ),
                                 const SizedBox(height: 20),
                                 // how far through the whole routine
@@ -138,11 +149,16 @@ class RoutineRunScreen extends StatelessWidget {
                                 Text(
                                     next == null
                                         ? 'Last block'
-                                        : 'Up next: ${next.block.name} · ${durationText(next.seconds)}',
+                                        : 'Up next: ${next.block.title} · ${next.detail}', // 2026-12-19: detail says "tap Done" for reps
+                                    textAlign: TextAlign.center,
                                     style: const TextStyle(color: AppColors.muted)),
                                 const SizedBox(height: 24),
-                                // only this button starts the timer
-                                _RunButton(running: run.running, onTap: run.toggle),
+                                // 2026-12-19: Start/Pause for timed blocks, Done for a Reps block.
+                                // Only Start starts a timer. Done just confirms you did the reps.
+                                _RunButton(
+                                  label: step.isReps ? 'Done' : (run.running ? 'Pause' : 'Start'),
+                                  onTap: step.isReps ? run.completeReps : run.toggle,
+                                ),
                                 // Skip is only for rest blocks (work done is work done)
                                 AnimatedSize(
                                   duration: Motion.of(context),
@@ -191,7 +207,7 @@ class _Finished extends StatelessWidget {
         const SizedBox(height: 16),
         const Text('Routine complete', style: heading),
         const SizedBox(height: 4),
-        Text('${routine.name} · ${durationText(routine.totalSeconds)}',
+        Text('${routine.name} · ${routine.timeText}', // 2026-12-19: was durationText(totalSeconds)
             style: const TextStyle(color: AppColors.muted)),
         const SizedBox(height: 32),
         SizedBox(
@@ -209,9 +225,10 @@ class _Finished extends StatelessWidget {
 }
 
 // Same flat rounded-rectangle button as the Focus screen, in violet
+// 2026-12-19: takes its label (Start, Pause or Done) instead of a running flag
 class _RunButton extends StatelessWidget {
-  const _RunButton({required this.running, required this.onTap});
-  final bool running;
+  const _RunButton({required this.label, required this.onTap});
+  final String label;
   final VoidCallback onTap;
 
   @override
@@ -227,8 +244,8 @@ class _RunButton extends StatelessWidget {
             child: Center(
               child: AnimatedSwitcher(
                 duration: Motion.of(context, Motion.fast),
-                child: Text(running ? 'Pause' : 'Start',
-                    key: ValueKey(running),
+                child: Text(label,
+                    key: ValueKey(label),
                     style: const TextStyle(
                         fontFamily: 'PlusJakartaSans',
                         fontWeight: FontWeight.w600,

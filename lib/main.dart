@@ -5,6 +5,7 @@ import 'core/services/storage_service.dart'; // 2026-12-10
 import 'core/utils/messenger.dart'; // 2026-12-10
 import 'providers/auth_provider.dart';
 import 'providers/pomodoro_provider.dart';
+import 'providers/routine_log_provider.dart'; // 2026-12-19
 import 'providers/routine_provider.dart'; // 2026-12-19
 import 'providers/routine_run_provider.dart'; // 2026-12-19
 import 'providers/task_provider.dart';
@@ -16,6 +17,7 @@ Future<void> main() async {
   final auth = AuthProvider(storage); // 2026-12-10: now gets storage
   final tasks = TaskProvider(auth, storage); // 2026-12-10: now gets storage
   final routines = RoutineProvider(auth, storage); // 2026-12-19: saved routines
+  final routineLog = RoutineLogProvider(auth, storage); // 2026-12-19: what you did in routines
 
   // 2026-12-10: on any account change, remove banners so task titles don't leak to the next person
   auth.addListener(() {
@@ -31,7 +33,9 @@ Future<void> main() async {
       ChangeNotifierProvider(
           create: (_) => PomodoroProvider(auth, tasks, storage)), // 2026-12-10: now gets storage
       ChangeNotifierProvider.value(value: routines), // 2026-12-19
-      ChangeNotifierProvider(create: (_) => RoutineRunProvider(auth)), // 2026-12-19: the routine timer engine
+      ChangeNotifierProvider.value(value: routineLog), // 2026-12-19
+      // 2026-12-19: the routine timer engine now also writes to the routine log
+      ChangeNotifierProvider(create: (_) => RoutineRunProvider(auth, routineLog)),
     ],
     child: const NexoraApp(),
   ));

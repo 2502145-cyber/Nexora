@@ -129,7 +129,8 @@ class _PresetChip extends StatelessWidget {
                 Text(preset.name,
                     style: const TextStyle(
                         fontWeight: FontWeight.w600, color: AppColors.routine)),
-                Text(durationText(preset.totalSeconds),
+                // 2026-12-19: was durationText(preset.totalSeconds); a Reps block has no length, so it says "+ reps"
+                Text(preset.timeText,
                     style: const TextStyle(color: AppColors.muted, fontSize: 12)),
               ]),
             ]),
@@ -157,7 +158,7 @@ class _RoutineCard extends StatelessWidget {
     final summary = [
       '${r.blocks.length} ${r.blocks.length == 1 ? 'block' : 'blocks'}',
       if (r.rounds > 1) '${r.rounds} rounds',
-      durationText(r.totalSeconds),
+      r.timeText, // 2026-12-19: was durationText(r.totalSeconds)
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),

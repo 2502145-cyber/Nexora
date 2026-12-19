@@ -1,5 +1,6 @@
 // 2026-12-19: new file. Everything in Nexora's routines is a block.
-// A Block is one timed step, a Routine is an ordered list of blocks repeated for some rounds.
+// A Block is one step, a Routine is an ordered list of blocks repeated for some rounds.
+// Most blocks are timed. A Reps block has no timer: you do your reps, then tap Done.
 import 'package:flutter/material.dart';
 
 int _idCounter = 0;
@@ -22,45 +23,75 @@ String durationText(int seconds) {
 
 // The block widgets shown at the bottom of the builder. Tapping one adds it to the routine.
 enum BlockType {
-  focus('Focus', Icons.timer_outlined, 25 * 60, false),
-  shortBreak('Break', Icons.coffee_outlined, 5 * 60, true),
-  longBreak('Long break', Icons.spa_outlined, 15 * 60, true),
-  exercise('Exercise', Icons.fitness_center_rounded, 45, false),
-  rest('Rest', Icons.pause_circle_outline_rounded, 15, true),
-  stretch('Stretch', Icons.self_improvement_rounded, 2 * 60, true),
-  custom('Custom', Icons.edit_outlined, 10 * 60, false);
+  focus('Focus', Icons.timer_outlined, 25 * 60, false, 0),
+  shortBreak('Break', Icons.coffee_outlined, 5 * 60, true, 0),
+  longBreak('Long break', Icons.spa_outlined, 15 * 60, true, 0),
+  exercise('Exercise', Icons.fitness_center_rounded, 45, false, 0),
+  // 2026-12-19: new. No timer: you do the reps and tap Done. Its own icon (repeat arrows).
+  reps('Reps', Icons.repeat_rounded, 0, false, 12),
+  rest('Rest', Icons.pause_circle_outline_rounded, 15, true, 0),
+  stretch('Stretch', Icons.self_improvement_rounded, 2 * 60, true, 0),
+  custom('Custom', Icons.edit_outlined, 10 * 60, false, 0);
 
-  const BlockType(this.label, this.icon, this.defaultSeconds, this.isRest);
+  const BlockType(this.label, this.icon, this.defaultSeconds, this.isRest, this.defaultReps);
   final String label;
   final IconData icon;
   final int defaultSeconds;
   final bool isRest; // rest blocks can be skipped while running, work blocks cannot
+  final int defaultReps; // 2026-12-19: only the Reps block uses this
+
+  bool get hasReps => this == BlockType.reps; // 2026-12-19
 }
 
 class Block {
-  const Block({required this.id, required this.type, required this.name, required this.seconds});
+  const Block({
+    required this.id,
+    required this.type,
+    required this.name,
+    required this.seconds,
+    this.reps = 0,
+  });
   final String id;
   final BlockType type;
   final String name;
-  final int seconds;
+  final int seconds; // 0 for a Reps block
+  final int reps; // 2026-12-19: how many reps to do (Reps blocks only)
 
   bool get isRest => type.isRest;
+  bool get isReps => type == BlockType.reps; // 2026-12-19
+
+  // 2026-12-19: "12 reps" for a plain Reps block, "Push-ups · 12 reps" if you renamed it, otherwise just the name
+  String get title {
+    if (!isReps) return name;
+    final n = '$reps ${reps == 1 ? 'rep' : 'reps'}';
+    return name == type.label ? n : '$name · $n';
+  }
 
   // A fresh block of this type with its default name and length
-  factory Block.fromType(BlockType t) =>
-      Block(id: newId(), type: t, name: t.label, seconds: t.defaultSeconds);
+  factory Block.fromType(BlockType t) => Block(
+      id: newId(),
+      type: t,
+      name: t.label,
+      seconds: t.defaultSeconds,
+      reps: t.defaultReps); // 2026-12-19
 
   // Blocks never change once made. Editing makes a new copy.
-  Block copyWith({String? name, int? seconds}) =>
-      Block(id: id, type: type, name: name ?? this.name, seconds: seconds ?? this.seconds);
+  Block copyWith({String? name, int? seconds, int? reps}) => Block(
+      id: id,
+      type: type,
+      name: name ?? this.name,
+      seconds: seconds ?? this.seconds,
+      reps: reps ?? this.reps);
 
-  Map<String, dynamic> toJson() => {'id': id, 'type': type.name, 'name': name, 'seconds': seconds};
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'type': type.name, 'name': name, 'seconds': seconds, 'reps': reps};
 
   factory Block.fromJson(Map<String, dynamic> j) => Block(
         id: j['id'] as String,
         type: BlockType.values.firstWhere((t) => t.name == j['type'], orElse: () => BlockType.custom),
         name: j['name'] as String,
         seconds: j['seconds'] as int,
+        reps: (j['reps'] as int?) ?? 0, // routines saved before reps existed load as 0
       );
 }
 
@@ -72,6 +103,13 @@ class RunStep {
   final int rounds;
   int get seconds => block.seconds;
   bool get isRest => block.isRest;
+  bool get isReps => block.isReps; // 2026-12-19
+
+  // 2026-12-19: how long this step counts for in the overall progress bar (a reps set counts as 30 s)
+  int get weight => isReps ? 30 : seconds;
+
+  // 2026-12-19: for "Up next": the length, or "tap Done" for a reps block
+  String get detail => isReps ? 'tap Done' : durationText(seconds);
 }
 
 class Routine {
@@ -82,6 +120,13 @@ class Routine {
   final int rounds; // how many times the whole list of blocks repeats
 
   int get totalSeconds => blocks.fold<int>(0, (sum, b) => sum + b.seconds) * rounds;
+
+  bool get hasReps => blocks.any((b) => b.isReps); // 2026-12-19
+
+  // 2026-12-19: the length for cards. Reps have no length, so a routine with them says "+ reps".
+  String get timeText => hasReps
+      ? (totalSeconds == 0 ? 'reps only' : '${durationText(totalSeconds)} + reps')
+      : durationText(totalSeconds);
 
   // The full list the timer walks through: every block, in every round
   List<RunStep> get steps => [
@@ -106,14 +151,25 @@ class Routine {
 
 // Ready-made starting points. Pomodoro is just one of them.
 class RoutinePreset {
-  const RoutinePreset(
-      {required this.name, required this.icon, required this.items, required this.rounds});
+  const RoutinePreset({
+    required this.name,
+    required this.icon,
+    required this.items,
+    required this.rounds,
+    this.reps = 0, // reps given to every Reps block in the preset (0 = the block's default)
+  });
   final String name;
   final IconData icon;
   final List<(BlockType, int)> items; // block type and its length in seconds
   final int rounds;
+  final int reps;
 
   int get totalSeconds => items.fold<int>(0, (sum, e) => sum + e.$2) * rounds;
+
+  // 2026-12-19: same idea as Routine.timeText
+  String get timeText => items.any((e) => e.$1.hasReps)
+      ? (totalSeconds == 0 ? 'reps only' : '${durationText(totalSeconds)} + reps')
+      : durationText(totalSeconds);
 
   // Makes a real, editable routine (with new ids) from the preset
   Routine toRoutine() => Routine(
@@ -122,7 +178,12 @@ class RoutinePreset {
         rounds: rounds,
         blocks: [
           for (final (type, seconds) in items)
-            Block(id: newId(), type: type, name: type.label, seconds: seconds),
+            Block(
+                id: newId(),
+                type: type,
+                name: type.label,
+                seconds: seconds,
+                reps: type.hasReps ? (reps > 0 ? reps : type.defaultReps) : 0),
         ],
       );
 
@@ -132,11 +193,13 @@ class RoutinePreset {
         icon: Icons.timer_outlined,
         items: [(BlockType.focus, 25 * 60), (BlockType.shortBreak, 5 * 60)],
         rounds: 4),
+    // 2026-12-19: was Exercise 45 s + Rest 15 s. Now: do 12 reps, tap Done, then a 15 s rest.
     RoutinePreset(
         name: 'Gym circuit',
         icon: Icons.fitness_center_rounded,
-        items: [(BlockType.exercise, 45), (BlockType.rest, 15)],
-        rounds: 8),
+        items: [(BlockType.reps, 0), (BlockType.rest, 15)],
+        rounds: 8,
+        reps: 12),
     RoutinePreset(
         name: 'Deep work',
         icon: Icons.menu_book_outlined,

@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/app_user.dart';
 import '../../models/pomodoro_session.dart'; // 2026-12-10
 import '../../models/routine.dart'; // 2026-12-19
+import '../../models/routine_entry.dart'; // 2026-12-19
 import '../../models/task.dart'; // 2026-12-10
 
 class StorageService {
@@ -16,6 +17,7 @@ class StorageService {
   static const _historyKey = 'history'; // 2026-12-10
   static const _durationsKey = 'durations'; // 2026-12-10
   static const _routinesKey = 'routines'; // 2026-12-19
+  static const _routineLogKey = 'routineLog'; // 2026-12-19
 
   static Future<StorageService> create() async =>
       StorageService(await SharedPreferences.getInstance());
@@ -59,6 +61,14 @@ class StorageService {
 
   Future<void> saveRoutines(Map<String, List<Routine>> data) =>
       _saveLists(_routinesKey, data, (r) => r.toJson());
+
+  // ---------- 2026-12-19: what you did in routines (for the Progress tab) ----------
+
+  Map<String, List<RoutineEntry>> loadRoutineLog() =>
+      _loadLists(_routineLogKey, RoutineEntry.fromJson);
+
+  Future<void> saveRoutineLog(Map<String, List<RoutineEntry>> data) =>
+      _saveLists(_routineLogKey, data, (e) => e.toJson());
 
   // ---------- 2026-12-10: timer lengths, one pair per owner ----------
 

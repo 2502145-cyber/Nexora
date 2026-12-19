@@ -1,22 +1,27 @@
 // 2026-12-19: new file. The timer engine for routines.
 // It is clock-based: it stores WHEN the current block ends, not a count of ticks.
 // So if the phone sleeps or the app is in the background, the time is still right when you come back.
+// 2026-12-19: now also handles Reps blocks (no timer, you tap Done) and logs your work for the Progress tab.
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../models/routine.dart';
+import '../models/routine_entry.dart';
 import 'auth_provider.dart';
+import 'routine_log_provider.dart';
 
 class RoutineRunProvider extends ChangeNotifier {
-  RoutineRunProvider(this._auth) {
+  RoutineRunProvider(this._auth, this._log) {
     _auth.addListener(end); // logging in or out stops any running routine
   }
   final AuthProvider _auth;
+  final RoutineLogProvider _log; // 2026-12-19
+  String _owner = 'guest'; // 2026-12-19: whose routine this is, fixed when it is loaded
 
   Routine? routine; // the routine that is loaded (null = nothing loaded)
   List<RunStep> steps = []; // every block of every round, in order
   int index = 0; // which step we are on
-  bool running = false;
+  bool running = false; // true only while a timed block is counting down
   bool finished = false;
   DateTime? _endsAt; // when the current block ends (used while running)
   Duration _left = Duration.zero; // time left in the current block (used while paused)
@@ -32,23 +37,24 @@ class RoutineRunProvider extends ChangeNotifier {
     return ms <= 0 ? 0 : (ms / 1000).ceil();
   }
 
-  // how far through the current block, 0 to 1
+  // how far through the current block, 0 to 1 (a Reps block has no timer, so it stays 0)
   double get progress {
     final c = current;
     if (c == null || c.seconds == 0) return finished ? 1 : 0;
     return 1 - remainingSeconds / c.seconds;
   }
 
-  // how far through the whole routine, 0 to 1
+  // how far through the whole routine, 0 to 1 (a reps set counts as 30 s, see RunStep.weight)
   double get overallProgress {
     if (!loaded || steps.isEmpty) return 0;
     if (finished) return 1;
-    final total = steps.fold<int>(0, (sum, s) => sum + s.seconds);
+    final total = steps.fold<int>(0, (sum, s) => sum + s.weight);
     var done = 0;
     for (var i = 0; i < index; i++) {
-      done += steps[i].seconds;
+      done += steps[i].weight;
     }
-    done += steps[index].seconds - remainingSeconds;
+    final c = steps[index];
+    if (!c.isReps) done += c.seconds - remainingSeconds;
     return total == 0 ? 0 : done / total;
   }
 
@@ -56,9 +62,12 @@ class RoutineRunProvider extends ChangeNotifier {
   bool get started =>
       loaded &&
       steps.isNotEmpty &&
-      (running || finished || index > 0 || remainingSeconds < steps[index].seconds);
+      (running ||
+          finished ||
+          index > 0 ||
+          (!steps[index].isReps && remainingSeconds < steps[index].seconds));
 
-  // Gets a routine ready. It does not start: only the Start button starts the timer.
+  // Gets a routine ready. It does not start: only the Start button starts a timer.
   void load(Routine r) {
     _ticker?.cancel();
     routine = r;
@@ -67,6 +76,7 @@ class RoutineRunProvider extends ChangeNotifier {
     running = false;
     finished = false;
     _endsAt = null;
+    _owner = _auth.ownerKey; // 2026-12-19
     _left = Duration(seconds: steps.isEmpty ? 0 : steps.first.seconds);
     notifyListeners();
   }
@@ -75,9 +85,10 @@ class RoutineRunProvider extends ChangeNotifier {
 
   void start() {
     if (!loaded || finished || running || steps.isEmpty) return;
+    if (steps[index].isReps) return; // 2026-12-19: a Reps block has no timer, it waits for Done
     _endsAt = DateTime.now().add(_left);
     running = true;
-    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
+    _startTicker();
     notifyListeners();
   }
 
@@ -90,20 +101,72 @@ class RoutineRunProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _startTicker() {
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
+  }
+
   void _tick() {
     final now = DateTime.now();
     // If the phone was asleep, several blocks may have ended meanwhile.
-    // Move forward until we are inside a block that is still running.
+    // Move forward until we are inside a block that is still running, or at a Reps block.
     while (running && !now.isBefore(_endsAt!)) {
+      _logDone(steps[index]); // 2026-12-19: the block that just ended counts
       if (index + 1 >= steps.length) {
         _finish();
         break;
       }
       index++;
-      _endsAt = _endsAt!.add(Duration(seconds: steps[index].seconds));
       HapticFeedback.mediumImpact(); // a small buzz, since there is no sound yet
+      if (steps[index].isReps) {
+        _waitForReps(); // 2026-12-19: stop here until you tap Done
+        break;
+      }
+      _endsAt = _endsAt!.add(Duration(seconds: steps[index].seconds));
     }
     notifyListeners();
+  }
+
+  // 2026-12-19: the timer stops and the routine waits for you to do your reps
+  void _waitForReps() {
+    _ticker?.cancel();
+    running = false;
+    _endsAt = null;
+    _left = Duration.zero;
+  }
+
+  // 2026-12-19: the Done button on a Reps block. Counts the reps, then moves on.
+  // If the next block is timed it starts straight away, because the routine is already under way.
+  void completeReps() {
+    final c = current;
+    if (c == null || !c.isReps) return;
+    HapticFeedback.lightImpact();
+    _logDone(c);
+    if (index + 1 >= steps.length) {
+      _finish();
+      notifyListeners();
+      return;
+    }
+    index++;
+    if (!steps[index].isReps) {
+      _left = Duration(seconds: steps[index].seconds);
+      _endsAt = DateTime.now().add(_left);
+      running = true;
+      _startTicker();
+    }
+    notifyListeners();
+  }
+
+  // 2026-12-19: saves a finished step for the Progress tab (work blocks and reps count, rests do not)
+  void _logDone(RunStep s) {
+    if (routine == null) return;
+    if (s.isReps) {
+      _log.add(_owner,
+          RoutineEntry(at: DateTime.now(), routineId: routine!.id, reps: s.block.reps));
+    } else if (!s.isRest && s.seconds > 0) {
+      _log.add(_owner,
+          RoutineEntry(at: DateTime.now(), routineId: routine!.id, seconds: s.seconds));
+    }
   }
 
   void _finish() {
@@ -113,6 +176,11 @@ class RoutineRunProvider extends ChangeNotifier {
     _endsAt = null;
     _left = Duration.zero;
     HapticFeedback.heavyImpact();
+    // 2026-12-19: the whole routine counts as finished
+    if (routine != null) {
+      _log.add(_owner,
+          RoutineEntry(at: DateTime.now(), routineId: routine!.id, finished: true));
+    }
   }
 
   // Only rest blocks can be skipped (work done is work done)
@@ -123,7 +191,9 @@ class RoutineRunProvider extends ChangeNotifier {
       _finish();
     } else {
       index++;
-      if (running) {
+      if (steps[index].isReps) {
+        _waitForReps(); // 2026-12-19
+      } else if (running) {
         _endsAt = DateTime.now().add(Duration(seconds: steps[index].seconds));
       } else {
         _left = Duration(seconds: steps[index].seconds);
@@ -134,6 +204,14 @@ class RoutineRunProvider extends ChangeNotifier {
 
   // Stops everything and unloads the routine
   void end() {
+    // 2026-12-19: work done is work done. If you stop part-way through a work block, the time you did still counts.
+    final c = current;
+    if (routine != null && c != null && !c.isReps && !c.isRest) {
+      final done = c.seconds - remainingSeconds;
+      if (done > 0) {
+        _log.add(_owner, RoutineEntry(at: DateTime.now(), routineId: routine!.id, seconds: done));
+      }
+    }
     _ticker?.cancel();
     running = false;
     finished = false;
