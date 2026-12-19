@@ -1,0 +1,48 @@
+name: nexora
+description: Nexora - focus, tasks and progress in one place.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  provider: ^6.1.2
+  fl_chart: ^0.69.0
+  cryptography: ^2.7.0 # 2026-12-10: PBKDF2 password hashing
+  shared_preferences: ^2.3.0 # 2026-12-10: saves accounts and the login session
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.1 # 2026-12-14: builds the phone's app icons from assets/icon/ (dev tool only)
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/nexora_symbol.png # 2026-12-14: the logo shown on the splash and login screens
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+        - asset: assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter_28pt-Regular.ttf
+        - asset: assets/fonts/Inter_28pt-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter_28pt-SemiBold.ttf
+          weight: 600
+
+# 2026-12-14: settings for the icon tool. Run once: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/app_icon.png"
+  remove_alpha_ios: true
+  adaptive_icon_background: "#F5F9F7"
+  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
+  web:
+    generate: true
+    image_path: "assets/icon/app_icon.png"
+    background_color: "#F5F9F7"
+    theme_color: "#15803D"

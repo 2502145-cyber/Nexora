@@ -1,0 +1,168 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/motion.dart'; // 2026-12-19
+import '../../providers/pomodoro_provider.dart';
+import '../../widgets/odometer.dart'; // 2026-12-19
+import '../../widgets/timer_ring.dart';
+
+class PomodoroScreen extends StatelessWidget {
+  const PomodoroScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.watch<PomodoroProvider>();
+    final m = (p.remaining ~/ 60).toString().padLeft(2, '0');
+    final s = (p.remaining % 60).toString().padLeft(2, '0');
+    final task = p.activeTask;
+    // 2026-12-19: paused = a session is under way but the timer is stopped
+    final paused = !p.running && p.remaining < p.total;
+    return SafeArea(
+      // 2026-12-14: the screen scrolls if it is too short (landscape) instead of overflowing.
+      // On a normal phone everything stays centred.
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: box.maxHeight),
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  // 2026-12-19: the title fades between Focus and Break
+                  AnimatedSwitcher(
+                    duration: Motion.of(context),
+                    child: Text(p.isFocus ? 'Focus' : 'Break',
+                        key: ValueKey(p.isFocus), style: heading),
+                  ),
+                  const SizedBox(height: 12),
+                  // 2026-12-19: the task chip (or the hint) fades and the space grows or shrinks smoothly
+                  AnimatedSize(
+                    duration: Motion.of(context),
+                    curve: Motion.curve,
+                    child: AnimatedSwitcher(
+                      duration: Motion.of(context),
+                      child: task == null
+                          ? const Text('No task selected. Tap play on a task in To Do.',
+                              key: ValueKey('no-task'),
+                              style: TextStyle(color: AppColors.muted),
+                              textAlign: TextAlign.center)
+                          : Container(
+                              key: ValueKey(task.id),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(
+                                  color: AppColors.skyTint,
+                                  borderRadius: BorderRadius.circular(24)),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                const Icon(Icons.task_alt, size: 16, color: AppColors.blue),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                    child: Text(
+                                        task.target > 0
+                                            ? '${task.title}  ${task.completed}/${task.target}'
+                                            : task.title,
+                                        overflow: TextOverflow.ellipsis)),
+                                const SizedBox(width: 6),
+                                InkWell(
+                                    onTap: p.clearActive,
+                                    child: const Icon(Icons.close,
+                                        size: 16, color: AppColors.muted)),
+                              ]),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  TimerRing(
+                      progress: p.progress,
+                      finishedCount: p.totalCount, // 2026-12-19: the ring pulses when this goes up by one
+                      // 2026-12-14: focus fades blue to green, break stays in greens
+                      colors: p.isFocus
+                          ? const [AppColors.blue, AppColors.done]
+                          : const [AppColors.primary, Color(0xFF4ADE80)],
+                      // 2026-12-19: the digits dim a little while the timer is paused
+                      child: AnimatedOpacity(
+                        opacity: paused ? 0.55 : 1,
+                        duration: Motion.of(context),
+                        child: Text('$m:$s',
+                            // 2026-12-14: lighter digits (Regular weight, was SemiBold)
+                            style: digits.copyWith(fontSize: 56, fontWeight: FontWeight.w400)),
+                      )),
+                  const SizedBox(height: 32),
+                  // 2026-12-14: flat rounded-rectangle button. Only this button starts the timer.
+                  _StartButton(running: p.running, onTap: p.toggle),
+                  // 2026-11-22: Skip only appears during breaks
+                  // 2026-12-19: it fades and grows in and out instead of popping
+                  AnimatedSize(
+                    duration: Motion.of(context),
+                    curve: Motion.curve,
+                    child: AnimatedSwitcher(
+                      duration: Motion.of(context),
+                      child: p.isFocus
+                          ? const SizedBox.shrink(key: ValueKey('no-skip'))
+                          : Padding(
+                              key: const ValueKey('skip'),
+                              padding: const EdgeInsets.only(top: 12),
+                              child: OutlinedButton.icon(
+                                onPressed: p.skip,
+                                // 2026-12-14: same corner shape as the Start button
+                                style: OutlinedButton.styleFrom(
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(16))),
+                                icon: const Icon(Icons.skip_next_rounded),
+                                label: const Text('Skip break'),
+                              ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  // 2026-12-19: the number rolls when a session finishes
+                  Odometer(
+                    value: p.todayCount,
+                    prefix: 'Today: ',
+                    suffix: p.todayCount == 1 ? ' Pomodoro' : ' Pomodoros',
+                    style: const TextStyle(color: AppColors.muted),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// 2026-12-14: rounded-rectangle Start/Pause button: flat green, no gradient or shadow.
+// Material + InkWell gives the ripple when you tap it.
+class _StartButton extends StatelessWidget {
+  const _StartButton({required this.running, required this.onTap});
+  final bool running;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 180,
+            height: 56,
+            child: Center(
+              // 2026-12-19: the label cross-fades between Start and Pause
+              child: AnimatedSwitcher(
+                duration: Motion.of(context, Motion.fast),
+                child: Text(running ? 'Pause' : 'Start',
+                    key: ValueKey(running),
+                    style: const TextStyle(
+                        fontFamily: 'PlusJakartaSans',
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                        color: Colors.white)),
+              ),
+            ),
+          ),
+        ),
+      );
+}
