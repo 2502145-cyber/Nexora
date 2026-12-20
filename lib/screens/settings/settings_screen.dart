@@ -4,6 +4,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/pomodoro_provider.dart';
+import '../../providers/reminder_provider.dart'; // 2026-12-20
 import '../auth/auth_screen.dart';
 
 // 2026-11-21: changed from StatelessWidget to StatefulWidget so sliders can hold a pending value
@@ -16,6 +17,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   double? _focus; // 2026-11-21: pending focus slider value while dragging
   double? _rest; // 2026-11-21: pending break slider value while dragging
+  double? _lead; // 2026-12-20: pending "remind me" slider value while dragging
 
   // 2026-11-21: new popup asking before a running Pomodoro gets reset
   Future<bool> _confirmReset() async {
@@ -83,6 +85,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final p = context.watch<PomodoroProvider>();
     final auth = context.watch<AuthProvider>();
+    final rem = context.watch<ReminderProvider>(); // 2026-12-20
+    final leadValue = _lead ?? rem.leadMin.toDouble(); // 2026-12-20
     final focusValue = _focus ?? p.focusMin.toDouble(); // 2026-11-21
     final restValue = _rest ?? p.breakMin.toDouble(); // 2026-11-21
     // 2026-12-14: who is signed in, for the card at the top
@@ -143,6 +147,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onChanged: (v) => setState(() => _rest = v), // 2026-11-21
                 onChangeEnd: (v) => _commit(p, rest: v.round())), // 2026-11-21
           ]),
+        ),
+        const SizedBox(height: 12),
+        // 2026-12-20: deadline reminders. Accounts only, because deadlines are an account feature.
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: cardBox(),
+          child: !auth.canUseDeadlines
+              ? const Row(children: [
+                  Icon(Icons.lock_outline_rounded, size: 18, color: AppColors.muted),
+                  SizedBox(width: 10),
+                  Expanded(
+                      child: Text('Reminders · Not available in Guest mode',
+                          style: TextStyle(color: AppColors.muted))),
+                ])
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    const Expanded(
+                        child: Text('Deadline reminders',
+                            style: TextStyle(fontWeight: FontWeight.w600))),
+                    Switch(value: rem.enabled, onChanged: rem.setEnabled),
+                  ]),
+                  if (rem.enabled) ...[
+                    const SizedBox(height: 8),
+                    _valueRow('Remind me',
+                        leadValue == 0 ? 'At the time' : '${ReminderProvider.leadText(leadValue.round())} before'),
+                    Slider(
+                        value: leadValue,
+                        min: 0,
+                        max: 120,
+                        divisions: 24, // steps of 5 minutes
+                        onChanged: (v) => setState(() => _lead = v),
+                        onChangeEnd: (v) async {
+                          await rem.setLead(v.round());
+                          if (mounted) setState(() => _lead = null);
+                        }),
+                    const Text(
+                        'For deadlines with a time. Day-only deadlines remind you at 8:00 AM.',
+                        style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                    if (rem.blocked)
+                      const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text(
+                              'Notifications are blocked. Turn them on for Nexora in your phone\'s settings.',
+                              style: TextStyle(color: AppColors.danger, fontSize: 12))),
+                    Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                            onPressed: rem.sendTest, child: const Text('Send a test notification'))),
+                  ],
+                ]),
         ),
         const SizedBox(height: 12),
         Container(

@@ -18,6 +18,9 @@ class StorageService {
   static const _durationsKey = 'durations'; // 2026-12-10
   static const _routinesKey = 'routines'; // 2026-12-19
   static const _routineLogKey = 'routineLog'; // 2026-12-19
+  static const _remindOnKey = 'remindOn'; // 2026-12-20
+  static const _remindLeadKey = 'remindLead'; // 2026-12-20
+  static const _remindAskedKey = 'remindAsked'; // 2026-12-20
 
   static Future<StorageService> create() async =>
       StorageService(await SharedPreferences.getInstance());
@@ -69,6 +72,19 @@ class StorageService {
 
   Future<void> saveRoutineLog(Map<String, List<RoutineEntry>> data) =>
       _saveLists(_routineLogKey, data, (e) => e.toJson());
+
+  // ---------- 2026-12-20: deadline reminder settings (one set for this device) ----------
+
+  bool loadRemindOn() => _prefs.getBool(_remindOnKey) ?? true; // on by default
+  Future<void> saveRemindOn(bool v) => _prefs.setBool(_remindOnKey, v);
+
+  // minutes before a timed deadline (0 = at the time). Starts at 10.
+  int loadRemindLead() => _prefs.getInt(_remindLeadKey) ?? 10;
+  Future<void> saveRemindLead(int minutes) => _prefs.setInt(_remindLeadKey, minutes);
+
+  // has the Android "allow notifications" question been asked already?
+  bool loadRemindAsked() => _prefs.getBool(_remindAskedKey) ?? false;
+  Future<void> saveRemindAsked(bool v) => _prefs.setBool(_remindAskedKey, v);
 
   // ---------- 2026-12-10: timer lengths, one pair per owner ----------
 

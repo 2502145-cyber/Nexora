@@ -11,6 +11,8 @@ dependencies:
   fl_chart: ^0.69.0
   cryptography: ^2.7.0 # 2026-12-10: PBKDF2 password hashing
   shared_preferences: ^2.3.0 # 2026-12-10: saves accounts and the login session
+  flutter_local_notifications: ^18.0.1 # 2026-12-20: deadline reminders (kept on 18.x on purpose)
+  timezone: ">=0.9.0 <1.0.0" # 2026-12-20: needed by flutter_local_notifications to schedule
 dev_dependencies:
   flutter_launcher_icons: ^0.14.1 # 2026-12-14: builds the phone's app icons from assets/icon/ (dev tool only)
 flutter:
