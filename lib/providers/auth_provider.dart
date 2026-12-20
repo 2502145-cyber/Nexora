@@ -23,6 +23,7 @@ class AuthProvider extends ChangeNotifier {
   // 2026-12-10: authorization rules live here, screens just ask
   bool get canViewProgress => !isGuest;
   bool get canUseRoutines => !isGuest; // 2026-12-19
+  bool get canUseDeadlines => !isGuest; // 2026-12-19: deadlines are an account feature
 
   // 2026-12-10: "Asnaf" and "asnaf " are the same account
   static String _clean(String username) => username.trim().toLowerCase();

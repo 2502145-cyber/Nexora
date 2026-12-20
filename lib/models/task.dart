@@ -7,6 +7,8 @@ class Task {
     this.completed = 0,
     this.done = false,
     DateTime? createdAt,
+    this.due, // 2026-12-19: the deadline (null = no deadline)
+    this.hasTime = false, // 2026-12-19: false = only the day matters
   }) : createdAt = createdAt ?? DateTime.now();
 
   final String id;
@@ -15,6 +17,8 @@ class Task {
   int completed; // 2026-11-21: Pomodoros finished on this task
   bool done;
   final DateTime createdAt;
+  DateTime? due; // 2026-12-19: the day, and the time too if hasTime is true (otherwise it is midnight)
+  bool hasTime; // 2026-12-19
 
   // 2026-12-10: convert to and from JSON for saving
   Map<String, dynamic> toJson() => {
@@ -24,6 +28,8 @@ class Task {
         'completed': completed,
         'done': done,
         'createdAt': createdAt.toIso8601String(),
+        'due': due?.toIso8601String(), // 2026-12-19
+        'hasTime': hasTime, // 2026-12-19
       };
 
   factory Task.fromJson(Map<String, dynamic> j) => Task(
@@ -33,5 +39,8 @@ class Task {
         completed: j['completed'] as int,
         done: j['done'] as bool,
         createdAt: DateTime.parse(j['createdAt'] as String),
+        // 2026-12-19: tasks saved before deadlines existed have no 'due', so they load with no deadline
+        due: j['due'] == null ? null : DateTime.parse(j['due'] as String),
+        hasTime: (j['hasTime'] as bool?) ?? false,
       );
 }

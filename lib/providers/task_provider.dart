@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../core/services/storage_service.dart'; // 2026-12-10
+import '../core/utils/due_format.dart'; // 2026-12-19
 import '../models/task.dart';
 import 'auth_provider.dart';
 
@@ -29,9 +30,31 @@ class TaskProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void add(String title, {int target = 0}) { // 2026-11-21: added target
-    (_data[_auth.ownerKey] ??= [])
-        .add(Task(DateTime.now().microsecondsSinceEpoch.toString(), title, target: target));
+  // 2026-12-19: added due and hasTime (a task with no due date has no deadline)
+  void add(String title, {int target = 0, DateTime? due, bool hasTime = false}) {
+    (_data[_auth.ownerKey] ??= []).add(Task(
+        DateTime.now().microsecondsSinceEpoch.toString(), title,
+        target: target, due: due, hasTime: due != null && hasTime));
+    _changed();
+  }
+
+  // 2026-12-19: sets, changes or clears (due = null) a task's deadline
+  void setDue(Task t, DateTime? due, bool hasTime) {
+    t.due = due;
+    t.hasTime = due != null && hasTime;
+    _changed();
+  }
+
+  // 2026-12-19: moves tasks to today, keeping the time of day if they had one
+  void moveToToday(Iterable<Task> tasks) {
+    final today = dateOnly(DateTime.now());
+    for (final t in tasks) {
+      final d = t.due;
+      if (d == null) continue;
+      t.due = t.hasTime
+          ? DateTime(today.year, today.month, today.day, d.hour, d.minute)
+          : today;
+    }
     _changed();
   }
 
