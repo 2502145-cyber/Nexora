@@ -74,11 +74,12 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
               ),
             ),
             const SizedBox(height: 16),
-            FadeTransition(opacity: _name, child: const Text('Nexora', style: heading)),
+            // 2026-12-20: const removed on the two Texts below (dark mode colours)
+            FadeTransition(opacity: _name, child: Text('Nexora', style: heading)),
             const SizedBox(height: 4),
             FadeTransition(
               opacity: _tagline,
-              child: const Text('Focus, tasks and progress',
+              child: Text('Focus, tasks and progress',
                   style: TextStyle(color: AppColors.muted)),
             ),
           ]),

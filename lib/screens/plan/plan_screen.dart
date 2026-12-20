@@ -46,12 +46,13 @@ class PlanScreen extends StatelessWidget {
     final auth = context.watch<AuthProvider>();
     // Guests see the same locked card as the Progress tab
     if (!auth.canUseRoutines) {
-      return const SafeArea(
+      // 2026-12-20: not const any more, because heading changes colour in dark mode
+      return SafeArea(
         child: Padding(
-          padding: EdgeInsets.all(20),
+          padding: const EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Plan', style: heading),
-            LockedCard('Not available in Guest mode'),
+            const LockedCard('Not available in Guest mode'),
           ]),
         ),
       );
@@ -69,9 +70,9 @@ class PlanScreen extends StatelessWidget {
       ),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 96), children: [
-          const Text('Plan', style: heading),
+          Text('Plan', style: heading),
           const SizedBox(height: 16),
-          const Text('Start from a preset',
+          Text('Start from a preset',
               style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -80,7 +81,7 @@ class PlanScreen extends StatelessWidget {
           ]),
           const SizedBox(height: 20),
           if (list.isEmpty)
-            const EmptyState(
+            EmptyState(
               icon: Icons.layers_rounded,
               color: AppColors.routine,
               tint: AppColors.routineTint,
@@ -96,8 +97,8 @@ class PlanScreen extends StatelessWidget {
               onDelete: () => _delete(context, r, routines),
             ),
           if (list.isNotEmpty)
-            const Padding(
-                padding: EdgeInsets.only(top: 4),
+            Padding(
+                padding: const EdgeInsets.only(top: 4),
                 child: Center(
                     child: Text('Swipe a routine left to delete it',
                         style: TextStyle(color: AppColors.muted, fontSize: 12)))),
@@ -127,11 +128,11 @@ class _PresetChip extends StatelessWidget {
               const SizedBox(width: 8),
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(preset.name,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontWeight: FontWeight.w600, color: AppColors.routine)),
                 // 2026-12-19: was durationText(preset.totalSeconds); a Reps block has no length, so it says "+ reps"
                 Text(preset.timeText,
-                    style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                    style: TextStyle(color: AppColors.muted, fontSize: 12)),
               ]),
             ]),
           ),
@@ -171,7 +172,7 @@ class _RoutineCard extends StatelessWidget {
               color: AppColors.dangerTint, borderRadius: BorderRadius.circular(22)),
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 24),
-          child: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
+          child: Icon(Icons.delete_outline_rounded, color: AppColors.danger),
         ),
         onDismissed: (_) => onDelete(),
         child: Container(
@@ -195,7 +196,7 @@ class _RoutineCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                       const SizedBox(height: 2),
-                      Text(summary, style: const TextStyle(color: AppColors.muted)),
+                      Text(summary, style: TextStyle(color: AppColors.muted)),
                       const SizedBox(height: 8),
                       // a tiny picture of the routine: violet = work, green = rest
                       Wrap(spacing: 4, runSpacing: 4, children: [

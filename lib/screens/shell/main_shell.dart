@@ -5,6 +5,7 @@ import '../plan/plan_screen.dart'; // 2026-12-19
 import '../pomodoro/pomodoro_screen.dart';
 import '../settings/settings_screen.dart';
 import '../todo/todo_screen.dart';
+import '../../core/utils/tab_nav.dart'; // 2026-12-20
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -18,8 +19,21 @@ class _MainShellState extends State<MainShell> {
   DateTime? _lastBack;
 
   // 2026-11-22: removed the tab-switch listener (the play button no longer jumps tabs)
+   // 2026-11-22: removed the tab-switch listener (the play button no longer jumps tabs)
+  // 2026-12-20: it is back, but only for the links on the Today card ("carried over", "+2 more")
+  @override
+  void initState() {
+    super.initState();
+    TabNav.request.addListener(_goToRequestedTab);
+  }
+
+  void _goToRequestedTab() => _pages.animateToPage(TabNav.target,
+      duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+
   @override
   void dispose() {
+    TabNav.request.removeListener(_goToRequestedTab);
+    _pages.dispose();
     _pages.dispose();
     super.dispose();
   }

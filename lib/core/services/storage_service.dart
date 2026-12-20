@@ -21,6 +21,7 @@ class StorageService {
   static const _remindOnKey = 'remindOn'; // 2026-12-20
   static const _remindLeadKey = 'remindLead'; // 2026-12-20
   static const _remindAskedKey = 'remindAsked'; // 2026-12-20
+  static const _themeKey = 'themeMode'; // 2026-12-20
 
   static Future<StorageService> create() async =>
       StorageService(await SharedPreferences.getInstance());
@@ -72,6 +73,10 @@ class StorageService {
 
   Future<void> saveRoutineLog(Map<String, List<RoutineEntry>> data) =>
       _saveLists(_routineLogKey, data, (e) => e.toJson());
+        // ---------- 2026-12-20: appearance ('system', 'light' or 'dark') ----------
+
+  String? loadThemeMode() => _prefs.getString(_themeKey);
+  Future<void> saveThemeMode(String mode) => _prefs.setString(_themeKey, mode);
 
   // ---------- 2026-12-20: deadline reminder settings (one set for this device) ----------
 

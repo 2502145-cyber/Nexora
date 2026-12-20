@@ -12,16 +12,17 @@ class LockedCard extends StatelessWidget {
         decoration: cardBox(),
         child: Row(children: [
           // 2026-12-14: the lock sits in a soft mint circle
+          // 2026-12-20: const removed below, because the colours change in dark mode
           Container(
             width: 40,
             height: 40,
-            decoration: const BoxDecoration(color: AppColors.mint, shape: BoxShape.circle),
-            child: const Icon(Icons.lock_outline_rounded, size: 20, color: AppColors.primary),
+            decoration: BoxDecoration(color: AppColors.mint, shape: BoxShape.circle),
+            child: Icon(Icons.lock_outline_rounded, size: 20, color: AppColors.primary),
           ),
           const SizedBox(width: 12),
           Expanded(
               child: Text(label, // 2026-11-21: was 'Register in Settings to unlock $label.'
-                  style: const TextStyle(color: AppColors.muted))),
+                  style: TextStyle(color: AppColors.muted))),
         ]),
       );
 }

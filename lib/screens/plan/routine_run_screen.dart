@@ -1,5 +1,6 @@
 // 2026-12-19: new file. Runs a routine: one ring for the current block, then the next block, and so on.
 // 2026-12-19: a Reps block shows the number of reps in the ring and a Done button instead of a timer.
+// 2026-12-20: `const` removed from widgets that use AppColors or heading (their colours change in dark mode).
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
@@ -21,7 +22,7 @@ class RoutineRunScreen extends StatelessWidget {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.surface, // 2026-12-20: was Colors.white
           surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           title: const Text('End this routine?'),
@@ -97,7 +98,7 @@ class RoutineRunScreen extends StatelessWidget {
                             : Column(mainAxisSize: MainAxisSize.min, children: [
                                 if (step.rounds > 1)
                                   Text('Round ${step.round} of ${step.rounds}',
-                                      style: const TextStyle(color: AppColors.muted)),
+                                      style: TextStyle(color: AppColors.muted)),
                                 // the block name fades when the next block begins
                                 AnimatedSwitcher(
                                   duration: Motion.of(context),
@@ -112,8 +113,8 @@ class RoutineRunScreen extends StatelessWidget {
                                   finishedCount: run.index, // the ring pulses each time a block ends
                                   // violet for work blocks, green for rest blocks
                                   colors: step.isRest
-                                      ? const [AppColors.primary, Color(0xFF4ADE80)]
-                                      : const [AppColors.routine, AppColors.routineSoft],
+                                      ? [AppColors.primary, const Color(0xFF4ADE80)]
+                                      : [AppColors.routine, AppColors.routineSoft],
                                   // 2026-12-19: a Reps block shows the number of reps, the others show the time
                                   child: step.isReps
                                       ? Column(mainAxisSize: MainAxisSize.min, children: [
@@ -121,7 +122,7 @@ class RoutineRunScreen extends StatelessWidget {
                                               style: digits.copyWith(
                                                   fontSize: 56, fontWeight: FontWeight.w400)),
                                           Text(step.block.reps == 1 ? 'rep' : 'reps',
-                                              style: const TextStyle(color: AppColors.muted)),
+                                              style: TextStyle(color: AppColors.muted)),
                                         ])
                                       : AnimatedOpacity(
                                           opacity: paused ? 0.55 : 1,
@@ -151,7 +152,7 @@ class RoutineRunScreen extends StatelessWidget {
                                         ? 'Last block'
                                         : 'Up next: ${next.block.title} · ${next.detail}', // 2026-12-19: detail says "tap Done" for reps
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(color: AppColors.muted)),
+                                    style: TextStyle(color: AppColors.muted)),
                                 const SizedBox(height: 24),
                                 // 2026-12-19: Start/Pause for timed blocks, Done for a Reps block.
                                 // Only Start starts a timer. Done just confirms you did the reps.
@@ -205,10 +206,10 @@ class _Finished extends StatelessWidget {
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
         const DrawCheck(done: true, size: 72, playOnStart: true), // the tick draws itself
         const SizedBox(height: 16),
-        const Text('Routine complete', style: heading),
+        Text('Routine complete', style: heading),
         const SizedBox(height: 4),
         Text('${routine.name} · ${routine.timeText}', // 2026-12-19: was durationText(totalSeconds)
-            style: const TextStyle(color: AppColors.muted)),
+            style: TextStyle(color: AppColors.muted)),
         const SizedBox(height: 32),
         SizedBox(
           width: 180,

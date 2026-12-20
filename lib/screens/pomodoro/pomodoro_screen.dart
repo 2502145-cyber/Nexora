@@ -3,12 +3,30 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/motion.dart'; // 2026-12-19
+import '../../models/routine.dart'; // 2026-12-20
 import '../../providers/pomodoro_provider.dart';
+import '../../providers/routine_run_provider.dart'; // 2026-12-20
+import '../plan/routine_run_screen.dart'; // 2026-12-20
+import '../../widgets/today_card.dart'; // 2026-12-20
 import '../../widgets/odometer.dart'; // 2026-12-19
 import '../../widgets/timer_ring.dart';
 
 class PomodoroScreen extends StatelessWidget {
   const PomodoroScreen({super.key});
+
+  // 2026-12-20: opens a routine from the Today card. It does not start it: only the Start button does.
+  void _openRoutine(BuildContext context, Routine r) {
+    final run = context.read<RoutineRunProvider>();
+    final underWay = run.started && !run.finished;
+    if (underWay && run.routine?.id != r.id) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('End the current routine first.')));
+      return;
+    }
+    if (!underWay) run.load(r); // a routine that is already under way is just opened again
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const RoutineRunScreen()));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -29,6 +47,8 @@ class PomodoroScreen extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  // 2026-12-20: today's deadlines and quick routines (hidden for Guests and when empty)
+                  TodayCard(onOpenRoutine: (r) => _openRoutine(context, r)),
                   // 2026-12-19: the title fades between Focus and Break
                   AnimatedSwitcher(
                     duration: Motion.of(context),
@@ -43,8 +63,9 @@ class PomodoroScreen extends StatelessWidget {
                     child: AnimatedSwitcher(
                       duration: Motion.of(context),
                       child: task == null
-                          ? const Text('No task selected. Tap play on a task in To Do.',
-                              key: ValueKey('no-task'),
+                          // 2026-12-20: const removed on this Text and the ones below (dark mode colours)
+                          ? Text('No task selected. Tap play on a task in To Do.',
+                              key: const ValueKey('no-task'),
                               style: TextStyle(color: AppColors.muted),
                               textAlign: TextAlign.center)
                           : Container(
@@ -54,7 +75,7 @@ class PomodoroScreen extends StatelessWidget {
                                   color: AppColors.skyTint,
                                   borderRadius: BorderRadius.circular(24)),
                               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                const Icon(Icons.task_alt, size: 16, color: AppColors.blue),
+                                Icon(Icons.task_alt, size: 16, color: AppColors.blue),
                                 const SizedBox(width: 6),
                                 Flexible(
                                     child: Text(
@@ -65,7 +86,7 @@ class PomodoroScreen extends StatelessWidget {
                                 const SizedBox(width: 6),
                                 InkWell(
                                     onTap: p.clearActive,
-                                    child: const Icon(Icons.close,
+                                    child: Icon(Icons.close,
                                         size: 16, color: AppColors.muted)),
                               ]),
                             ),
@@ -77,8 +98,8 @@ class PomodoroScreen extends StatelessWidget {
                       finishedCount: p.totalCount, // 2026-12-19: the ring pulses when this goes up by one
                       // 2026-12-14: focus fades blue to green, break stays in greens
                       colors: p.isFocus
-                          ? const [AppColors.blue, AppColors.done]
-                          : const [AppColors.primary, Color(0xFF4ADE80)],
+                          ? [AppColors.blue, AppColors.done]
+                          : [AppColors.primary, const Color(0xFF4ADE80)],
                       // 2026-12-19: the digits dim a little while the timer is paused
                       child: AnimatedOpacity(
                         opacity: paused ? 0.55 : 1,
@@ -120,7 +141,7 @@ class PomodoroScreen extends StatelessWidget {
                     value: p.todayCount,
                     prefix: 'Today: ',
                     suffix: p.todayCount == 1 ? ' Pomodoro' : ' Pomodoros',
-                    style: const TextStyle(color: AppColors.muted),
+                    style: TextStyle(color: AppColors.muted),
                   ),
                 ]),
               ),

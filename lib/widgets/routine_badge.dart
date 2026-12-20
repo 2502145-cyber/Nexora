@@ -12,8 +12,9 @@ class RoutineBadge extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         width: size,
         height: size,
+        // 2026-12-20: not const any more (the violet changes in dark mode)
         decoration:
-            const BoxDecoration(color: AppColors.routineTint, shape: BoxShape.circle),
+            BoxDecoration(color: AppColors.routineTint, shape: BoxShape.circle),
         child: Icon(icon, size: size * 0.5, color: AppColors.routine),
       );
 }

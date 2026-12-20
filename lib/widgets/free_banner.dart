@@ -9,10 +9,11 @@ class FreeBanner extends StatelessWidget {
         width: double.infinity,
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(16),
-        decoration: const BoxDecoration(
+        // 2026-12-20: not const any more, because AppColors.mint changes in dark mode
+        decoration: BoxDecoration(
             color: AppColors.mint, borderRadius: BorderRadius.all(Radius.circular(22))), // 2026-12-14: rounder
         // 2026-12-19: the leaf icon is now a tick that draws itself when the banner appears
-        child: const Row(children: [
+        child: Row(children: [
           DrawCheck(done: true, size: 28, playOnStart: true),
           SizedBox(width: 12),
           Expanded(

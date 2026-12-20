@@ -35,7 +35,8 @@ class NumberStepper extends StatelessWidget {
             child: Odometer(
               value: value,
               suffix: unit,
-              style: const TextStyle(
+              // 2026-12-20: not const any more (AppColors.text changes in dark mode)
+              style: TextStyle(
                   fontWeight: FontWeight.w600, fontSize: 16, color: AppColors.text),
             ),
           ),

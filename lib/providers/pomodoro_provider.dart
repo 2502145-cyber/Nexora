@@ -23,6 +23,7 @@ class PomodoroProvider extends ChangeNotifier {
   bool isFocus = true, running = false;
   Timer? _timer;
   String? activeTaskId; // 2026-11-21: the task the timer is working on
+  bool Function()? routineIsBusy; // 2026-12-20: set in main.dart. True while a routine is running.
 
   // 2026-11-21: the active task, or null if none selected or it was deleted
   Task? get activeTask => activeTaskId == null ? null : _tasks.byId(activeTaskId!);
@@ -71,7 +72,14 @@ class PomodoroProvider extends ChangeNotifier {
 
   void toggle() => running ? pause() : start();
 
-  void start() {
+    void start() {
+    // 2026-12-20: Focus and routines never run together
+    if (routineIsBusy?.call() ?? false) {
+      messengerKey.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('A routine is running. Pause or end it first.')));
+      return;
+    }
     running = true;
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       remaining--;

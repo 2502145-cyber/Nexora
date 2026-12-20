@@ -119,9 +119,10 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                             width: 96, height: 96, semanticLabel: 'Nexora logo'),
                       ),
                       const SizedBox(height: 8),
-                      const Text('Nexora', style: heading),
+                      // 2026-12-20: const removed on the two Texts below (dark mode colours)
+                      Text('Nexora', style: heading),
                       const SizedBox(height: 4),
-                      const Text('Focus, tasks and progress in one calm place.',
+                      Text('Focus, tasks and progress in one calm place.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: AppColors.muted)),
                       const SizedBox(height: 24),

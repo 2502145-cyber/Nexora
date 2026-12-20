@@ -21,13 +21,14 @@ class AnalyticsScreen extends StatelessWidget {
     final p = context.watch<PomodoroProvider>();
     final log = context.watch<RoutineLogProvider>(); // 2026-12-19
     if (auth.isGuest) {
-  return const SafeArea(
-      child: Padding(
-          padding: EdgeInsets.all(20),
-          child: Align( // 2026-11-21: stops the card stretching to fill the whole screen
-              alignment: Alignment.topCenter,
-              child: LockedCard('Not available in Guest mode')))); // 2026-11-21: new message
-}
+      return const SafeArea(
+          child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Align(
+                  // 2026-11-21: stops the card stretching to fill the whole screen
+                  alignment: Alignment.topCenter,
+                  child: LockedCard('Not available in Guest mode')))); // 2026-11-21: new message
+    }
     final counts = p.last7();
     final top = counts.reduce((a, b) => a > b ? a : b);
     // 2026-12-19: active minutes per day from routines
@@ -35,13 +36,14 @@ class AnalyticsScreen extends StatelessWidget {
     final topMin = mins.reduce((a, b) => a > b ? a : b);
     return SafeArea(
       child: ListView(padding: const EdgeInsets.all(20), children: [
-        const Text('Your progress', style: heading),
+        // 2026-12-20: const removed on the widgets below that use AppColors or heading (dark mode)
+        Text('Your progress', style: heading),
         const SizedBox(height: 4),
         // 2026-12-19: the total rolls like an odometer when a session finishes (was a plain Text)
         Odometer(
             value: p.totalCount,
             suffix: ' Pomodoros completed in total',
-            style: const TextStyle(color: AppColors.muted)),
+            style: TextStyle(color: AppColors.muted)),
         const SizedBox(height: 16),
         Container(
           height: 260,
@@ -90,14 +92,14 @@ class AnalyticsScreen extends StatelessWidget {
                   Odometer(
                       value: log.finishedCount,
                       suffix: log.finishedCount == 1 ? ' routine completed' : ' routines completed',
-                      style: const TextStyle(color: AppColors.muted)),
+                      style: TextStyle(color: AppColors.muted)),
                 ]),
               ),
             ]),
             const SizedBox(height: 12),
             if (log.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Center(
                     child: Text('Finish a routine block and it shows up here.',
                         textAlign: TextAlign.center,
@@ -110,7 +112,7 @@ class AnalyticsScreen extends StatelessWidget {
                 _Pill('${log.totalReps} reps'),
               ]),
               const SizedBox(height: 16),
-              const Text('Active minutes, last 7 days',
+              Text('Active minutes, last 7 days',
                   style: TextStyle(color: AppColors.muted, fontSize: 12)),
               const SizedBox(height: 8),
               SizedBox(
@@ -160,7 +162,7 @@ class AnalyticsScreen extends StatelessWidget {
               return Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text('MTWTFSS'[d.weekday - 1],
-                      style: const TextStyle(color: AppColors.muted)));
+                      style: TextStyle(color: AppColors.muted)));
             },
           ),
         ),
@@ -178,6 +180,6 @@ class _Pill extends StatelessWidget {
         decoration: BoxDecoration(
             color: AppColors.routineTint, borderRadius: BorderRadius.circular(20)),
         child: Text(text,
-            style: const TextStyle(color: AppColors.routine, fontWeight: FontWeight.w600)),
+            style: TextStyle(color: AppColors.routine, fontWeight: FontWeight.w600)),
       );
 }

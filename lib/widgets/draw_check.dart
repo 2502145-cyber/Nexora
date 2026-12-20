@@ -69,14 +69,16 @@ class _DrawCheckState extends State<DrawCheck> with SingleTickerProviderStateMix
         animation: _c,
         builder: (context, _) => CustomPaint(
           size: Size.square(widget.size),
-          painter: _CheckPainter(_c.value),
+          // 2026-12-20: dark is passed in, so the tick circle repaints when the theme changes
+          painter: _CheckPainter(_c.value, AppColors.dark),
         ),
       );
 }
 
 class _CheckPainter extends CustomPainter {
-  _CheckPainter(this.t);
+  _CheckPainter(this.t, this.dark);
   final double t; // 0 to 1
+  final bool dark; // 2026-12-20
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -114,5 +116,5 @@ class _CheckPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CheckPainter o) => o.t != t;
+  bool shouldRepaint(_CheckPainter o) => o.t != t || o.dark != dark; // 2026-12-20: or the theme changed
 }

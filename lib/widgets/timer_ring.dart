@@ -70,7 +70,9 @@ class _TimerRingState extends State<TimerRing> with SingleTickerProviderStateMix
                 width: widget.size,
                 height: widget.size,
                 child: CustomPaint(
-                  painter: _Ring(value, [c0 ?? widget.colors[0], c1 ?? widget.colors[1]]),
+                  // 2026-12-20: AppColors.dark is passed in, so the track repaints when the theme changes
+                  painter: _Ring(
+                      value, [c0 ?? widget.colors[0], c1 ?? widget.colors[1]], AppColors.dark),
                   child: Center(child: widget.child),
                 ),
               ),
@@ -81,9 +83,10 @@ class _TimerRingState extends State<TimerRing> with SingleTickerProviderStateMix
 }
 
 class _Ring extends CustomPainter {
-  _Ring(this.p, this.colors);
+  _Ring(this.p, this.colors, this.dark);
   final double p;
   final List<Color> colors;
+  final bool dark; // 2026-12-20
 
   @override
   void paint(Canvas canvas, Size s) {
@@ -115,5 +118,9 @@ class _Ring extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Ring o) => o.p != p || o.colors[0] != colors[0] || o.colors[1] != colors[1]; // 2026-12-19: colours now animate
+  bool shouldRepaint(_Ring o) =>
+      o.dark != dark || // 2026-12-20: the theme changed
+      o.p != p ||
+      o.colors[0] != colors[0] ||
+      o.colors[1] != colors[1]; // 2026-12-19: colours now animate
 }

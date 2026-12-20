@@ -70,7 +70,8 @@ class _Cell extends StatelessWidget {
           border: Border.all(color: selected ? AppColors.blue : Colors.transparent),
         ),
         child: Column(children: [
-          Text(letter, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+          // 2026-12-20: const removed from the TextStyle below (dark mode colours)
+          Text(letter, style: TextStyle(color: AppColors.muted, fontSize: 12)),
           const SizedBox(height: 4),
           Text('$number',
               style: TextStyle(

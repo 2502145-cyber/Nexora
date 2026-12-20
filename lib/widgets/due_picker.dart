@@ -113,7 +113,7 @@ class _Chip extends StatelessWidget {
         curve: Motion.curve,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: selected ? AppColors.skyTint : Colors.white,
+          color: selected ? AppColors.skyTint : AppColors.surface, // 2026-12-20: was Colors.white
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: selected ? AppColors.blue : AppColors.line),
         ),

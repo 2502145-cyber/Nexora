@@ -1,4 +1,4 @@
-// 2026-12-19: new file. A two-sided switch (Log in | Register). The white capsule slides to the side you tap.
+// 2026-12-19: new file. A two-sided switch (Log in | Register). The capsule slides to the side you tap.
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../core/utils/motion.dart';
@@ -31,7 +31,7 @@ class AuthPill extends StatelessWidget {
               heightFactor: 1,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.surface, // 2026-12-20: was Colors.white
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: const [
                     BoxShadow(color: Color(0x14111C18), blurRadius: 6, offset: Offset(0, 2))

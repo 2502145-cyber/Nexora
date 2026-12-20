@@ -1,5 +1,6 @@
 // 2026-12-19: new file. Build a routine by tapping block widgets.
 // Tap a block at the bottom and it is added to your routine above. Tap a block to edit it, drag the handle to reorder.
+// 2026-12-20: `const` removed from widgets that use AppColors or heading (their colours change in dark mode).
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -120,7 +121,7 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
                 ),
                 const SizedBox(height: 8),
                 Row(children: [
-                  const Text('Repeat', style: TextStyle(color: AppColors.muted)),
+                  Text('Repeat', style: TextStyle(color: AppColors.muted)),
                   const Spacer(),
                   NumberStepper(
                     value: _rounds,
@@ -136,7 +137,7 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
                   decoration: BoxDecoration(
                       color: AppColors.routineTint, borderRadius: BorderRadius.circular(20)),
                   child: Text('Total $_totalText', // 2026-12-19: was durationText(_total)
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: AppColors.routine, fontWeight: FontWeight.w600)),
                 ),
               ]),
@@ -145,10 +146,10 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
               child: AnimatedSwitcher(
                 duration: Motion.of(context),
                 child: _blocks.isEmpty
-                    ? const Center(
-                        key: ValueKey('hint'),
+                    ? Center(
+                        key: const ValueKey('hint'),
                         child: Padding(
-                          padding: EdgeInsets.all(32),
+                          padding: const EdgeInsets.all(32),
                           child: Text('Your routine is empty.\nTap a block below to add it.',
                               textAlign: TextAlign.center,
                               style: TextStyle(color: AppColors.muted)),
@@ -175,12 +176,12 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.fromLTRB(20, 12, 0, 16),
-              decoration: const BoxDecoration(
-                color: Colors.white,
+              decoration: BoxDecoration(
+                color: AppColors.surface, // 2026-12-20: was Colors.white
                 border: Border(top: BorderSide(color: AppColors.line)),
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Tap a block to add it',
+                Text('Tap a block to add it',
                     style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 SingleChildScrollView(
@@ -253,17 +254,17 @@ class _BlockCard extends StatelessWidget {
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                       // 2026-12-19: a Reps block has no length, it waits for Done
                       Text(block.isReps ? 'Tap Done when finished' : durationText(block.seconds),
-                          style: const TextStyle(color: AppColors.muted)),
+                          style: TextStyle(color: AppColors.muted)),
                     ]),
                   ),
                   IconButton(
                       tooltip: 'Remove',
-                      icon: const Icon(Icons.close_rounded, color: AppColors.muted),
+                      icon: Icon(Icons.close_rounded, color: AppColors.muted),
                       onPressed: onRemove),
                   ReorderableDragStartListener(
                     index: index,
-                    child: const Padding(
-                      padding: EdgeInsets.all(8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
                       child: Icon(Icons.drag_indicator_rounded, color: AppColors.outline),
                     ),
                   ),
@@ -310,7 +311,7 @@ class _PaletteItem extends StatelessWidget {
                     type == BlockType.custom
                         ? 'Name it'
                         : (type.hasReps ? '${type.defaultReps} reps' : durationText(type.defaultSeconds)),
-                    style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                    style: TextStyle(color: AppColors.muted, fontSize: 12)),
               ]),
             ),
           ),
@@ -359,7 +360,7 @@ class _BlockSheetState extends State<_BlockSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Edit block', style: heading),
+            Text('Edit block', style: heading),
             const SizedBox(height: 12),
             TextField(
               controller: _name,
@@ -370,7 +371,7 @@ class _BlockSheetState extends State<_BlockSheet> {
             // 2026-12-19: a Reps block is edited by its count, every other block by its length
             if (widget.block.isReps)
               Row(children: [
-                const Text('Reps', style: TextStyle(color: AppColors.muted)),
+                Text('Reps', style: TextStyle(color: AppColors.muted)),
                 const Spacer(),
                 NumberStepper(
                     value: _reps,
@@ -381,7 +382,7 @@ class _BlockSheetState extends State<_BlockSheet> {
             else ...[
               // a block can never be shorter than 5 seconds
               Row(children: [
-                const Text('Minutes', style: TextStyle(color: AppColors.muted)),
+                Text('Minutes', style: TextStyle(color: AppColors.muted)),
                 const Spacer(),
                 NumberStepper(
                     value: _min,
@@ -390,7 +391,7 @@ class _BlockSheetState extends State<_BlockSheet> {
                     onChanged: (v) => setState(() => _min = v)),
               ]),
               Row(children: [
-                const Text('Seconds', style: TextStyle(color: AppColors.muted)),
+                Text('Seconds', style: TextStyle(color: AppColors.muted)),
                 const Spacer(),
                 NumberStepper(
                     value: _sec,

@@ -8,14 +8,14 @@ class EmptyState extends StatelessWidget {
     required this.title,
     required this.message,
     this.icon = Icons.eco_rounded, // 2026-12-19: the picture and its colours can now be changed
-    this.color = AppColors.primary,
-    this.tint = AppColors.mint,
+    this.color, // 2026-12-20: null = the theme's green (the default can no longer be a constant)
+    this.tint,
   });
   final String title;
   final String message;
   final IconData icon;
-  final Color color;
-  final Color tint;
+  final Color? color;
+  final Color? tint;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -24,19 +24,19 @@ class EmptyState extends StatelessWidget {
           Container(
             width: 88,
             height: 88,
-            decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
-            child: Icon(icon, size: 44, color: color),
+            decoration: BoxDecoration(color: tint ?? AppColors.mint, shape: BoxShape.circle),
+            child: Icon(icon, size: 44, color: color ?? AppColors.primary),
           ),
           const SizedBox(height: 16),
           Text(title,
-              style: const TextStyle(
+              style: TextStyle(
                   fontFamily: 'PlusJakartaSans',
                   fontWeight: FontWeight.w700,
                   fontSize: 18,
                   color: AppColors.text)),
           const SizedBox(height: 6),
           Text(message,
-              textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted)),
+              textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
         ]),
       );
 }

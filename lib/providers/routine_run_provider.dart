@@ -3,8 +3,9 @@
 // So if the phone sleeps or the app is in the background, the time is still right when you come back.
 // 2026-12-19: now also handles Reps blocks (no timer, you tap Done) and logs your work for the Progress tab.
 import 'dart:async';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart'; // 2026-12-20: was foundation.dart, material is needed for the SnackBar
 import 'package:flutter/services.dart';
+import '../core/utils/messenger.dart'; // 2026-12-20
 import '../models/routine.dart';
 import '../models/routine_entry.dart';
 import 'auth_provider.dart';
@@ -26,8 +27,13 @@ class RoutineRunProvider extends ChangeNotifier {
   DateTime? _endsAt; // when the current block ends (used while running)
   Duration _left = Duration.zero; // time left in the current block (used while paused)
   Timer? _ticker;
-
+  bool Function()? focusIsRunning; // 2026-12-20: set in main.dart. True while a Focus session is running.
   bool get loaded => routine != null;
+  
+  // 2026-12-20: true while a timed block counts down, or while a Reps block waits for Done.
+  // (A routine that is only paused does not count, so Focus may run then.)
+  bool get busy =>
+      running || (loaded && !finished && started && (current?.isReps ?? false));
   RunStep? get current => (loaded && !finished && steps.isNotEmpty) ? steps[index] : null;
   RunStep? get next =>
       (loaded && !finished && index + 1 < steps.length) ? steps[index + 1] : null;
@@ -85,7 +91,15 @@ class RoutineRunProvider extends ChangeNotifier {
 
   void start() {
     if (!loaded || finished || running || steps.isEmpty) return;
-    if (steps[index].isReps) return; // 2026-12-19: a Reps block has no timer, it waits for Done
+    if (steps[index].isReps) return;
+     // 2026-12-19: a Reps block has no timer, it waits for Done
+         // 2026-12-20: Focus and routines never run together
+    if (focusIsRunning?.call() ?? false) {
+      messengerKey.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('A Focus session is running. Pause it first.')));
+      return;
+    }
     _endsAt = DateTime.now().add(_left);
     running = true;
     _startTicker();

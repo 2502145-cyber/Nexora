@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/pomodoro_provider.dart';
 import '../../providers/reminder_provider.dart'; // 2026-12-20
+import '../../providers/theme_provider.dart'; // 2026-12-20
 import '../auth/auth_screen.dart';
 
 // 2026-11-21: changed from StatelessWidget to StatefulWidget so sliders can hold a pending value
@@ -24,8 +25,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        // 2026-12-14: rounder, white dialog
-        backgroundColor: Colors.white,
+        // 2026-12-14: rounder dialog (2026-12-20: surface colour, so it follows dark mode)
+        backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text('Change timer length?'),
@@ -77,7 +78,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           decoration: BoxDecoration(
               color: AppColors.mint, borderRadius: BorderRadius.circular(20)),
           child: Text(value,
-              style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
+              style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
         ),
       ]);
 
@@ -86,6 +87,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final p = context.watch<PomodoroProvider>();
     final auth = context.watch<AuthProvider>();
     final rem = context.watch<ReminderProvider>(); // 2026-12-20
+    final theme = context.watch<ThemeProvider>(); // 2026-12-20
     final leadValue = _lead ?? rem.leadMin.toDouble(); // 2026-12-20
     final focusValue = _focus ?? p.focusMin.toDouble(); // 2026-11-21
     final restValue = _rest ?? p.breakMin.toDouble(); // 2026-11-21
@@ -95,7 +97,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : (auth.current.fullName.isEmpty ? auth.current.username : auth.current.fullName);
     return SafeArea(
       child: ListView(padding: const EdgeInsets.all(20), children: [
-        const Text('Settings', style: heading),
+        Text('Settings', style: heading),
         const SizedBox(height: 16),
 
         // 2026-12-14: new profile card
@@ -107,7 +109,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               radius: 24,
               backgroundColor: AppColors.mint,
               child: Text(name[0].toUpperCase(),
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontFamily: 'PlusJakartaSans',
                       fontWeight: FontWeight.w700,
                       fontSize: 20,
@@ -118,7 +120,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                 Text(auth.isGuest ? 'Your data stays on this device' : '@${auth.current.username}',
-                    style: const TextStyle(color: AppColors.muted)),
+                    style: TextStyle(color: AppColors.muted)),
               ]),
             ),
           ]),
@@ -149,14 +151,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
         ),
         const SizedBox(height: 12),
+        // 2026-12-20: light, dark, or follow the phone
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: cardBox(),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Appearance', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<ThemeMode>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: ThemeMode.system, label: Text('System')),
+                  ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                  ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+                ],
+                selected: {theme.mode},
+                onSelectionChanged: (s) => theme.setMode(s.first),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 12),
         // 2026-12-20: deadline reminders. Accounts only, because deadlines are an account feature.
         Container(
           padding: const EdgeInsets.all(16),
           decoration: cardBox(),
           child: !auth.canUseDeadlines
-              ? const Row(children: [
+              ? Row(children: [
                   Icon(Icons.lock_outline_rounded, size: 18, color: AppColors.muted),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Expanded(
                       child: Text('Reminders · Not available in Guest mode',
                           style: TextStyle(color: AppColors.muted))),
@@ -170,8 +195,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ]),
                   if (rem.enabled) ...[
                     const SizedBox(height: 8),
-                    _valueRow('Remind me',
-                        leadValue == 0 ? 'At the time' : '${ReminderProvider.leadText(leadValue.round())} before'),
+                    _valueRow(
+                        'Remind me',
+                        leadValue == 0
+                            ? 'At the time'
+                            : '${ReminderProvider.leadText(leadValue.round())} before'),
                     Slider(
                         value: leadValue,
                         min: 0,
@@ -182,19 +210,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           await rem.setLead(v.round());
                           if (mounted) setState(() => _lead = null);
                         }),
-                    const Text(
-                        'For deadlines with a time. Day-only deadlines remind you at 8:00 AM.',
+                    Text('For deadlines with a time. Day-only deadlines remind you at 8:00 AM.',
                         style: TextStyle(color: AppColors.muted, fontSize: 12)),
                     if (rem.blocked)
-                      const Padding(
-                          padding: EdgeInsets.only(top: 8),
+                      Padding(
+                          padding: const EdgeInsets.only(top: 8),
                           child: Text(
                               'Notifications are blocked. Turn them on for Nexora in your phone\'s settings.',
                               style: TextStyle(color: AppColors.danger, fontSize: 12))),
                     Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton(
-                            onPressed: rem.sendTest, child: const Text('Send a test notification'))),
+                            onPressed: rem.sendTest,
+                            child: const Text('Send a test notification'))),
                   ],
                 ]),
         ),
@@ -218,9 +246,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: cardBox(),
-          child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(Icons.eco_rounded, color: AppColors.primary),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
                   'About Nexora\nFocus, tasks and progress in one calm place. All your data stays on your device.',

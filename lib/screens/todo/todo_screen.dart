@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'; // 2026-12-14: for the small vibration when a task is ticked
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/services/calendar_service.dart'; // 2026-12-20: for "Add to calendar"
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/due_format.dart'; // 2026-12-20
 import '../../core/utils/motion.dart'; // 2026-12-19
@@ -62,7 +63,7 @@ class _TodoScreenState extends State<TodoScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('New task', style: heading), // 2026-12-14
+                Text('New task', style: heading), // 2026-12-14 (2026-12-20: no const, heading follows dark mode)
                 const SizedBox(height: 12),
                 TextField(
                   controller: c,
@@ -73,7 +74,7 @@ class _TodoScreenState extends State<TodoScreen> {
                 const SizedBox(height: 12),
                 // 2026-12-20: deadline chips for accounts, a quiet locked line for Guests
                 if (canDue) ...[
-                  const Text('Deadline', style: TextStyle(color: AppColors.muted)),
+                  Text('Deadline', style: TextStyle(color: AppColors.muted)),
                   const SizedBox(height: 8),
                   DuePicker(
                       due: due,
@@ -83,15 +84,15 @@ class _TodoScreenState extends State<TodoScreen> {
                             hasTime = h;
                           })),
                 ] else
-                  const Row(children: [
+                  Row(children: [
                     Icon(Icons.lock_outline_rounded, size: 16, color: AppColors.muted),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     Text('Deadlines · Not available in Guest mode',
                         style: TextStyle(color: AppColors.muted)),
                   ]),
                 const SizedBox(height: 12),
                 Row(children: [
-                  const Text('Pomodoros', style: TextStyle(color: AppColors.muted)),
+                  Text('Pomodoros', style: TextStyle(color: AppColors.muted)),
                   const Spacer(),
                   IconButton(
                       icon: const Icon(Icons.remove_circle_outline),
@@ -128,12 +129,12 @@ class _TodoScreenState extends State<TodoScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Deadline', style: heading),
+                Text('Deadline', style: heading),
                 const SizedBox(height: 4),
                 Text(t.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: AppColors.muted)),
+                    style: TextStyle(color: AppColors.muted)),
                 const SizedBox(height: 12),
                 DuePicker(
                     due: due,
@@ -142,7 +143,26 @@ class _TodoScreenState extends State<TodoScreen> {
                           due = d;
                           hasTime = h;
                         })),
-                const SizedBox(height: 16),
+                // 2026-12-20: opens the phone's calendar with this deadline filled in (Android only)
+                if (CalendarService.supported && due != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.event_available_rounded, size: 20),
+                      label: const Text('Add to calendar'),
+                      onPressed: () async {
+                        final ok = await CalendarService.addDeadline(
+                            title: t.title, due: due!, hasTime: hasTime);
+                        if (!ok && mounted) {
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                                const SnackBar(content: Text('No calendar app found.')));
+                        }
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 12),
                 SizedBox(
                     width: double.infinity,
                     child: FilledButton(
@@ -298,7 +318,7 @@ class _TodoScreenState extends State<TodoScreen> {
           tooltip: 'New task', onPressed: _add, child: const Icon(Icons.add_rounded)),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 96), children: [
-          const Text('To Do', style: heading), // 2026-12-20: was "Today", now that tasks can have other days
+          Text('To Do', style: heading), // 2026-12-20: was "Today", now that tasks can have other days
           // 2026-12-19: "N left" rolls like an odometer, and the line grows in when the first task is added
           AnimatedSize(
             duration: Motion.of(context),
@@ -310,7 +330,7 @@ class _TodoScreenState extends State<TodoScreen> {
                     child: Odometer(
                         value: left,
                         suffix: ' left',
-                        style: const TextStyle(color: AppColors.muted)),
+                        style: TextStyle(color: AppColors.muted)),
                   ),
           ),
           const SizedBox(height: 16),
@@ -335,7 +355,7 @@ class _TodoScreenState extends State<TodoScreen> {
                           padding: const EdgeInsets.only(top: 8),
                           child: Row(children: [
                             Text('Showing ${dayLabel(_selected!)}',
-                                style: const TextStyle(color: AppColors.muted)),
+                                style: TextStyle(color: AppColors.muted)),
                             const Spacer(),
                             TextButton(
                                 onPressed: () => setState(() => _selected = null),
@@ -373,16 +393,16 @@ class _TodoScreenState extends State<TodoScreen> {
           ),
           // 2026-12-20: a picked day with nothing due
           if (filtered && children.isEmpty)
-            const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
                 child: Center(
                     child: Text('Nothing due this day.',
                         style: TextStyle(color: AppColors.muted)))),
           ...children,
           // 2026-12-14: tells people the swipe exists
           if (list.isNotEmpty)
-            const Padding(
-                padding: EdgeInsets.only(top: 4),
+            Padding(
+                padding: const EdgeInsets.only(top: 4),
                 child: Center(
                     child: Text('Swipe a task left to delete it',
                         style: TextStyle(color: AppColors.muted, fontSize: 12)))),
@@ -406,7 +426,7 @@ class _SectionHeader extends StatelessWidget {
           height: 40,
           child: Row(children: [
             Text(label,
-                style: const TextStyle(
+                style: TextStyle(
                     color: AppColors.muted, fontWeight: FontWeight.w600, fontSize: 13)),
             const Spacer(),
             if (actionLabel != null) TextButton(onPressed: onAction, child: Text(actionLabel!)),
@@ -477,7 +497,7 @@ class _TaskTileState extends State<_TaskTile> {
                 child: Transform.scale(scale: 0.6 + 0.5 * k, child: child),
               );
             },
-            child: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
+            child: Icon(Icons.delete_outline_rounded, color: AppColors.danger),
           ),
         ),
         onDismissed: (_) => widget.onDelete(),
@@ -523,7 +543,7 @@ class _TaskTileState extends State<_TaskTile> {
                     padding: const EdgeInsets.only(top: 8),
                     child: t.target > 8
                         ? Text('${t.completed}/${t.target} Pomodoros',
-                            style: const TextStyle(color: AppColors.muted))
+                            style: TextStyle(color: AppColors.muted))
                         : Wrap(spacing: 4, runSpacing: 4, children: [
                             for (var i = 0; i < t.target; i++) _Dot(filled: i < t.completed),
                           ]),
