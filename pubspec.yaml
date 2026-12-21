@@ -15,7 +15,25 @@ dependencies:
   timezone: ">=0.9.0 <1.0.0" # 2026-12-20: needed by flutter_local_notifications to schedule
   android_intent_plus: ^5.2.0 # 2026-12-20: opens the phone's calendar app (Add to calendar)
 dev_dependencies:
+  flutter_test: # 2026-12-20: needed by test/widget_test.dart
+    sdk: flutter
   flutter_launcher_icons: ^0.14.1 # 2026-12-14: builds the phone's app icons from assets/icon/ (dev tool only)
+
+# 2026-12-20: one block only (it was in the file twice). Now uses the new icon.
+# Run once: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/icon.png"
+  remove_alpha_ios: true
+  adaptive_icon_background: "#F2F3EE"
+  adaptive_icon_foreground: "assets/icon/icon_foreground.png"
+  web:
+    generate: true
+    image_path: "assets/icon/icon.png"
+    background_color: "#F2F3EE"
+    theme_color: "#15803D"
+
 flutter:
   uses-material-design: true
   assets:
@@ -35,17 +53,3 @@ flutter:
           weight: 500
         - asset: assets/fonts/Inter_28pt-SemiBold.ttf
           weight: 600
-
-# 2026-12-14: settings for the icon tool. Run once: dart run flutter_launcher_icons
-flutter_launcher_icons:
-  android: true
-  ios: true
-  image_path: "assets/icon/app_icon.png"
-  remove_alpha_ios: true
-  adaptive_icon_background: "#F5F9F7"
-  adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
-  web:
-    generate: true
-    image_path: "assets/icon/app_icon.png"
-    background_color: "#F5F9F7"
-    theme_color: "#15803D"

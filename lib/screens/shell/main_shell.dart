@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart'; // 2026-12-20
+import '../../core/utils/routine_launch.dart'; // 2026-12-20
+import '../../core/utils/tab_nav.dart'; // 2026-12-20
+import '../../providers/auth_provider.dart'; // 2026-12-20
+import '../../providers/routine_provider.dart'; // 2026-12-20
+import '../../providers/routine_run_provider.dart'; // 2026-12-20
+import '../plan/routine_run_screen.dart'; // 2026-12-20
 import '../analytics/analytics_screen.dart';
 import '../plan/plan_screen.dart'; // 2026-12-19
 import '../pomodoro/pomodoro_screen.dart';
 import '../settings/settings_screen.dart';
 import '../todo/todo_screen.dart';
-import '../../core/utils/tab_nav.dart'; // 2026-12-20
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -19,12 +25,39 @@ class _MainShellState extends State<MainShell> {
   DateTime? _lastBack;
 
   // 2026-11-22: removed the tab-switch listener (the play button no longer jumps tabs)
-   // 2026-11-22: removed the tab-switch listener (the play button no longer jumps tabs)
   // 2026-12-20: it is back, but only for the links on the Today card ("carried over", "+2 more")
   @override
   void initState() {
     super.initState();
     TabNav.request.addListener(_goToRequestedTab);
+    RoutineLaunch.request.addListener(_openPendingRoutine); // 2026-12-20
+    // 2026-12-20: a notification tap that started the app is waiting for us
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openPendingRoutine();
+    });
+  }
+
+  // 2026-12-20: a routine notification was tapped. Opens that routine but does not start it.
+  void _openPendingRoutine() {
+    final id = RoutineLaunch.pending;
+    if (id == null || !mounted) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return; // a screen is already open on top
+    RoutineLaunch.pending = null;
+    if (!context.read<AuthProvider>().canUseRoutines) return;
+    final list = context.read<RoutineProvider>().list;
+    final i = list.indexWhere((r) => r.id == id);
+    if (i < 0) return; // the routine was deleted
+    final r = list[i];
+    final run = context.read<RoutineRunProvider>();
+    final underWay = run.started && !run.finished;
+    if (underWay && run.routine?.id != r.id) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('End the current routine first.')));
+      return;
+    }
+    if (!underWay) run.load(r);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const RoutineRunScreen()));
   }
 
   void _goToRequestedTab() => _pages.animateToPage(TabNav.target,
@@ -33,7 +66,7 @@ class _MainShellState extends State<MainShell> {
   @override
   void dispose() {
     TabNav.request.removeListener(_goToRequestedTab);
-    _pages.dispose();
+    RoutineLaunch.request.removeListener(_openPendingRoutine); // 2026-12-20
     _pages.dispose();
     super.dispose();
   }

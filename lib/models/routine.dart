@@ -2,6 +2,7 @@
 // A Block is one step, a Routine is an ordered list of blocks repeated for some rounds.
 // Most blocks are timed. A Reps block has no timer: you do your reps, then tap Done.
 import 'package:flutter/material.dart';
+import 'routine_schedule.dart'; // 2026-12-20
 
 int _idCounter = 0;
 
@@ -113,11 +114,12 @@ class RunStep {
 }
 
 class Routine {
-  const Routine({required this.id, required this.name, required this.blocks, this.rounds = 1});
+  const Routine({required this.id, required this.name, required this.blocks, this.rounds = 1, this.schedule});
   final String id;
   final String name;
   final List<Block> blocks;
   final int rounds; // how many times the whole list of blocks repeats
+  final RoutineSchedule? schedule; // 2026-12-20: when it reminds you (null = no reminder)
 
   int get totalSeconds => blocks.fold<int>(0, (sum, b) => sum + b.seconds) * rounds;
 
@@ -138,6 +140,7 @@ class Routine {
         'id': id,
         'name': name,
         'rounds': rounds,
+        'schedule': schedule?.toJson(), // 2026-12-20
         'blocks': blocks.map((b) => b.toJson()).toList(),
       };
 
@@ -145,6 +148,9 @@ class Routine {
         id: j['id'] as String,
         name: j['name'] as String,
         rounds: j['rounds'] as int,
+        schedule: j['schedule'] == null
+            ? null
+            : RoutineSchedule.fromJson(j['schedule'] as Map<String, dynamic>), // 2026-12-20
         blocks: (j['blocks'] as List).map((b) => Block.fromJson(b as Map<String, dynamic>)).toList(),
       );
 }

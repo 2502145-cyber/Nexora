@@ -1,3 +1,4 @@
+// 2026-12-20: Appearance card (System/Light/Dark) and the Reminders card (deadlines and routines).
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
@@ -174,14 +175,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ]),
         ),
         const SizedBox(height: 12),
-        // 2026-12-20: deadline reminders. Accounts only, because deadlines are an account feature.
+        // 2026-12-20: reminders for deadlines and routines. Accounts only.
         Container(
           padding: const EdgeInsets.all(16),
           decoration: cardBox(),
           child: !auth.canUseDeadlines
               ? Row(children: [
                   Icon(Icons.lock_outline_rounded, size: 18, color: AppColors.muted),
-                  const SizedBox(width: 10),
+                  SizedBox(width: 10),
                   Expanded(
                       child: Text('Reminders · Not available in Guest mode',
                           style: TextStyle(color: AppColors.muted))),
@@ -189,17 +190,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     const Expanded(
-                        child: Text('Deadline reminders',
+                        child: Text('Reminders', // 2026-12-20: was "Deadline reminders"
                             style: TextStyle(fontWeight: FontWeight.w600))),
                     Switch(value: rem.enabled, onChanged: rem.setEnabled),
                   ]),
                   if (rem.enabled) ...[
                     const SizedBox(height: 8),
-                    _valueRow(
-                        'Remind me',
-                        leadValue == 0
-                            ? 'At the time'
-                            : '${ReminderProvider.leadText(leadValue.round())} before'),
+                    _valueRow('Remind me',
+                        leadValue == 0 ? 'At the time' : '${ReminderProvider.leadText(leadValue.round())} before'),
                     Slider(
                         value: leadValue,
                         min: 0,
@@ -210,19 +208,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           await rem.setLead(v.round());
                           if (mounted) setState(() => _lead = null);
                         }),
-                    Text('For deadlines with a time. Day-only deadlines remind you at 8:00 AM.',
+                    Text(
+                        'For deadlines with a time. Day-only deadlines remind you at 8:00 AM. Routines remind you at the time you set in Plan.', // 2026-12-20
                         style: TextStyle(color: AppColors.muted, fontSize: 12)),
                     if (rem.blocked)
                       Padding(
-                          padding: const EdgeInsets.only(top: 8),
+                          padding: EdgeInsets.only(top: 8),
                           child: Text(
                               'Notifications are blocked. Turn them on for Nexora in your phone\'s settings.',
                               style: TextStyle(color: AppColors.danger, fontSize: 12))),
                     Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton(
-                            onPressed: rem.sendTest,
-                            child: const Text('Send a test notification'))),
+                            onPressed: rem.sendTest, child: const Text('Send a test notification'))),
                   ],
                 ]),
         ),
@@ -248,7 +246,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           decoration: cardBox(),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Icon(Icons.eco_rounded, color: AppColors.primary),
-            const SizedBox(width: 12),
+            SizedBox(width: 12),
             Expanded(
               child: Text(
                   'About Nexora\nFocus, tasks and progress in one calm place. All your data stays on your device.',

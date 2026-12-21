@@ -1,18 +1,21 @@
 // 2026-12-20: new file. Keeps the phone's reminders in step with your deadlines.
 // Whenever a task or the account changes, it works out what should be scheduled and updates the phone.
+// 2026-12-20: routines with a schedule are reminded too (the next 4 weeks, planned again on every change and every app start).
 import 'package:flutter/foundation.dart';
 import '../core/services/notification_service.dart';
 import '../core/services/storage_service.dart';
 import '../models/reminder.dart';
 import 'auth_provider.dart';
+import 'routine_provider.dart'; // 2026-12-20
 import 'task_provider.dart';
 
 class ReminderProvider extends ChangeNotifier {
-  ReminderProvider(this._auth, this._tasks, this._storage, this._service) {
+  ReminderProvider(this._auth, this._tasks, this._routines, this._storage, this._service) {
     enabled = _storage.loadRemindOn();
     leadMin = _storage.loadRemindLead();
     _auth.addListener(_changed);
     _tasks.addListener(_changed);
+    _routines.addListener(_changed); // 2026-12-20
     _init = _service.init().then((_) async {
       blocked = enabled && !await _service.allowed() && _storage.loadRemindAsked();
       notifyListeners();
@@ -22,10 +25,12 @@ class ReminderProvider extends ChangeNotifier {
 
   final AuthProvider _auth;
   final TaskProvider _tasks;
+  final RoutineProvider _routines; // 2026-12-20
   final StorageService _storage;
   final NotificationService _service;
 
   static const dayOnlyHour = 8; // day-only deadlines remind at 8:00 AM
+  static const _maxPlanned = 200; // Android allows about 500 waiting alarms, so we stay well under
 
   bool enabled = true; // the Settings switch
   int leadMin = 10; // minutes before a timed deadline (0 = at the time)
@@ -37,26 +42,45 @@ class ReminderProvider extends ChangeNotifier {
 
   void _changed() => _queue = _queue.then((_) => _sync());
 
-  // Guests have no deadlines, so they get no reminders
+  // Guests have no deadlines or routines, so they get no reminders
   List<Reminder> _plan() {
-    if (!enabled || !_auth.canUseDeadlines) return [];
+    if (!enabled) return [];
     final now = DateTime.now();
     final out = <Reminder>[];
-    for (final t in _tasks.list) {
-      final due = t.due;
-      if (t.done || due == null) continue;
-      final at = t.hasTime
-          ? due.subtract(Duration(minutes: leadMin))
-          : DateTime(due.year, due.month, due.day, dayOnlyHour);
-      if (!at.isAfter(now)) continue; // already passed
-      out.add(Reminder(
-        id: t.id.hashCode & 0x7fffffff,
-        at: at,
-        title: !t.hasTime ? 'Due today' : (leadMin == 0 ? 'Due now' : 'Due in ${leadText(leadMin)}'),
-        body: t.title,
-      ));
+    if (_auth.canUseDeadlines) {
+      for (final t in _tasks.list) {
+        final due = t.due;
+        if (t.done || due == null) continue;
+        final at = t.hasTime
+            ? due.subtract(Duration(minutes: leadMin))
+            : DateTime(due.year, due.month, due.day, dayOnlyHour);
+        if (!at.isAfter(now)) continue; // already passed
+        out.add(Reminder(
+          id: t.id.hashCode & 0x7fffffff,
+          at: at,
+          title: !t.hasTime ? 'Due today' : (leadMin == 0 ? 'Due now' : 'Due in ${leadText(leadMin)}'),
+          body: t.title,
+        ));
+      }
     }
-    return out;
+    // 2026-12-20: one reminder for every time a scheduled routine comes up in the next 4 weeks
+    if (_auth.canUseRoutines) {
+      for (final r in _routines.list) {
+        final s = r.schedule;
+        if (s == null) continue;
+        for (final at in s.upcoming(now)) {
+          out.add(Reminder(
+            id: Object.hash(r.id, at.year, at.month, at.day) & 0x7fffffff,
+            at: at,
+            title: 'Time for ${r.name}',
+            body: 'Tap to open it · ${r.timeText}',
+            routineId: r.id,
+          ));
+        }
+      }
+    }
+    out.sort((a, b) => a.at.compareTo(b.at)); // the soonest ones win if there are too many
+    return out.length > _maxPlanned ? out.sublist(0, _maxPlanned) : out;
   }
 
   // 5 -> "5 min", 60 -> "1 hour", 90 -> "1 h 30 min"
@@ -121,6 +145,7 @@ class ReminderProvider extends ChangeNotifier {
   void dispose() {
     _auth.removeListener(_changed);
     _tasks.removeListener(_changed);
+    _routines.removeListener(_changed); // 2026-12-20
     super.dispose();
   }
 }

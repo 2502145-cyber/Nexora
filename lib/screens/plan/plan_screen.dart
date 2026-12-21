@@ -1,4 +1,5 @@
 // 2026-12-19: new file. The Plan tab: your routines, plus presets to start from.
+// 2026-12-20: each routine card shows its reminder (time and days) when it has one.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
@@ -46,13 +47,12 @@ class PlanScreen extends StatelessWidget {
     final auth = context.watch<AuthProvider>();
     // Guests see the same locked card as the Progress tab
     if (!auth.canUseRoutines) {
-      // 2026-12-20: not const any more, because heading changes colour in dark mode
       return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.all(20),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Plan', style: heading),
-            const LockedCard('Not available in Guest mode'),
+            LockedCard('Not available in Guest mode'),
           ]),
         ),
       );
@@ -98,7 +98,7 @@ class PlanScreen extends StatelessWidget {
             ),
           if (list.isNotEmpty)
             Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: EdgeInsets.only(top: 4),
                 child: Center(
                     child: Text('Swipe a routine left to delete it',
                         style: TextStyle(color: AppColors.muted, fontSize: 12)))),
@@ -197,6 +197,22 @@ class _RoutineCard extends StatelessWidget {
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                       const SizedBox(height: 2),
                       Text(summary, style: TextStyle(color: AppColors.muted)),
+                      // 2026-12-20: when it reminds you
+                      if (r.schedule != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.alarm_rounded, size: 14, color: AppColors.routine),
+                            const SizedBox(width: 6),
+                            Flexible(
+                                child: Text(r.schedule!.text,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: AppColors.routine))),
+                          ]),
+                        ),
                       const SizedBox(height: 8),
                       // a tiny picture of the routine: violet = work, green = rest
                       Wrap(spacing: 4, runSpacing: 4, children: [

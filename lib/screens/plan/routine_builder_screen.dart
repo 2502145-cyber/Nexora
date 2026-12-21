@@ -1,6 +1,7 @@
 // 2026-12-19: new file. Build a routine by tapping block widgets.
 // Tap a block at the bottom and it is added to your routine above. Tap a block to edit it, drag the handle to reorder.
 // 2026-12-20: `const` removed from widgets that use AppColors or heading (their colours change in dark mode).
+// 2026-12-20: a "reminder" row opens a popup for the routine's time and days.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,8 +9,10 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/motion.dart';
 import '../../models/routine.dart';
+import '../../models/routine_schedule.dart'; // 2026-12-20
 import '../../providers/routine_provider.dart';
 import '../../widgets/number_stepper.dart';
+import '../../widgets/schedule_picker.dart'; // 2026-12-20
 
 class RoutineBuilderScreen extends StatefulWidget {
   const RoutineBuilderScreen({super.key, this.initial, this.isNew = true});
@@ -24,6 +27,7 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
   late final _name = TextEditingController(text: widget.initial?.name ?? '');
   late final List<Block> _blocks = List.of(widget.initial?.blocks ?? <Block>[]);
   late int _rounds = widget.initial?.rounds ?? 1;
+  late RoutineSchedule? _schedule = widget.initial?.schedule; // 2026-12-20
   final _scroll = ScrollController();
 
   @override
@@ -77,6 +81,38 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
     });
   }
 
+  // 2026-12-20: a small popup for the routine's reminder time and days
+  Future<void> _editSchedule() async {
+    var s = _schedule;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Reminder', style: heading),
+                const SizedBox(height: 12),
+                SchedulePicker(schedule: s, onChanged: (v) => setS(() => s = v)),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    style: FilledButton.styleFrom(backgroundColor: AppColors.routine),
+                    child: const Text('Done'),
+                  ),
+                ),
+              ]),
+        ),
+      ),
+    );
+    if (mounted) setState(() => _schedule = s);
+  }
+
   void _save() {
     final name = _name.text.trim();
     if (name.isEmpty) return _say('Give your routine a name');
@@ -86,6 +122,7 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
           name: name,
           blocks: List.of(_blocks),
           rounds: _rounds,
+          schedule: _schedule, // 2026-12-20
         ));
     Navigator.pop(context);
   }
@@ -132,6 +169,26 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
                     onChanged: (v) => setState(() => _rounds = v),
                   ),
                 ]),
+                // 2026-12-20: tap to set a reminder time and days
+                InkWell(
+                  onTap: _editSchedule,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(children: [
+                      Icon(Icons.alarm_rounded,
+                          size: 20,
+                          color: _schedule == null ? AppColors.muted : AppColors.routine),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: Text(_schedule?.text ?? 'No reminder',
+                              style: TextStyle(
+                                  color: _schedule == null ? AppColors.muted : AppColors.routine,
+                                  fontWeight: FontWeight.w600))),
+                      Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+                    ]),
+                  ),
+                ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   decoration: BoxDecoration(
@@ -147,9 +204,9 @@ class _RoutineBuilderScreenState extends State<RoutineBuilderScreen> {
                 duration: Motion.of(context),
                 child: _blocks.isEmpty
                     ? Center(
-                        key: const ValueKey('hint'),
+                        key: ValueKey('hint'),
                         child: Padding(
-                          padding: const EdgeInsets.all(32),
+                          padding: EdgeInsets.all(32),
                           child: Text('Your routine is empty.\nTap a block below to add it.',
                               textAlign: TextAlign.center,
                               style: TextStyle(color: AppColors.muted)),
@@ -264,7 +321,7 @@ class _BlockCard extends StatelessWidget {
                   ReorderableDragStartListener(
                     index: index,
                     child: Padding(
-                      padding: const EdgeInsets.all(8),
+                      padding: EdgeInsets.all(8),
                       child: Icon(Icons.drag_indicator_rounded, color: AppColors.outline),
                     ),
                   ),

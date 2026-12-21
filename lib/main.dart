@@ -4,6 +4,7 @@ import 'app.dart';
 import 'core/services/storage_service.dart'; // 2026-12-10
 import 'core/services/notification_service.dart'; // 2026-12-20
 import 'core/utils/messenger.dart'; // 2026-12-10
+import 'core/utils/routine_launch.dart'; // 2026-12-20
 import 'providers/auth_provider.dart';
 import 'providers/pomodoro_provider.dart';
 import 'providers/reminder_provider.dart'; // 2026-12-20
@@ -22,8 +23,9 @@ Future<void> main() async {
   final tasks = TaskProvider(auth, storage); // 2026-12-10: now gets storage
   final routines = RoutineProvider(auth, storage); // 2026-12-19: saved routines
   final routineLog = RoutineLogProvider(auth, storage); // 2026-12-19: what you did in routines
-  // 2026-12-20: schedules a phone notification for each deadline
-  final reminders = ReminderProvider(auth, tasks, storage, NotificationService());
+  // 2026-12-20: schedules a phone notification for each deadline and each scheduled routine
+  final notifications = NotificationService()..onTap = RoutineLaunch.open; // 2026-12-20: a tap opens the routine
+  final reminders = ReminderProvider(auth, tasks, routines, storage, notifications);
 
   // 2026-12-20: Focus and routine timers block each other, so each one needs to ask the other
   final pomodoro = PomodoroProvider(auth, tasks, storage);
