@@ -49,6 +49,11 @@ android {
             // 2026-12-20: signed with your own key. Falls back to debug keys if key.properties is missing.
             signingConfig = if (keystoreFile.exists()) signingConfigs.getByName("release")
                             else signingConfigs.getByName("debug")
+            // 2026-12-22: the notifications plugin breaks when R8 shrinks the code (scheduled alerts crash).
+            // So shrinking is off, whatever flags are used to build. Rules below are a second safety net.
+            isMinifyEnabled = false
+            isShrinkResources = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }
