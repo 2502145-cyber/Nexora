@@ -1,6 +1,7 @@
 // 2026-12-20: new file. Keeps the phone's reminders in step with your deadlines.
 // Whenever a task or the account changes, it works out what should be scheduled and updates the phone.
 // 2026-12-20: routines with a schedule are reminded too (the next 4 weeks, planned again on every change and every app start).
+// 2026-12-22: sendTest now returns the reason when it fails, and there is a "test in 1 minute".
 import 'package:flutter/foundation.dart';
 import '../core/services/notification_service.dart';
 import '../core/services/storage_service.dart';
@@ -135,10 +136,25 @@ class ReminderProvider extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> sendTest() async {
+  // 2026-12-22: returns null if the notification was sent, or the reason it was not
+  Future<String?> sendTest() async {
     await _init;
     if (!await _service.allowed()) await _service.askPermission();
-    await _service.showNow();
+    if (!await _service.allowed()) {
+      return 'Android is blocking notifications for Nexora. Turn them on in the phone\'s settings.';
+    }
+    return _service.showNow();
+  }
+
+  // 2026-12-22: schedules a test for 1 minute from now, so you can close the app and check it still arrives
+  Future<String?> sendTestInOneMinute() async {
+    await _init;
+    if (!await _service.allowed()) await _service.askPermission();
+    if (!await _service.allowed()) {
+      return 'Android is blocking notifications for Nexora. Turn them on in the phone\'s settings.';
+    }
+    return _service.scheduleOnce(NotificationService.scheduledTestId,
+        DateTime.now().add(const Duration(minutes: 1)), 'Nexora', 'The 1-minute test worked.');
   }
 
   @override

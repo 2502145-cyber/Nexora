@@ -1,8 +1,10 @@
 // 2026-12-20: Appearance card (System/Light/Dark) and the Reminders card (deadlines and routines).
+// 2026-12-22: the two test buttons now tell you what happened, and why if it failed.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/messenger.dart'; // 2026-12-22: for the test result message
 import '../../providers/auth_provider.dart';
 import '../../providers/pomodoro_provider.dart';
 import '../../providers/reminder_provider.dart'; // 2026-12-20
@@ -20,6 +22,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   double? _focus; // 2026-11-21: pending focus slider value while dragging
   double? _rest; // 2026-11-21: pending break slider value while dragging
   double? _lead; // 2026-12-20: pending "remind me" slider value while dragging
+
+  // 2026-12-22: shows the result of a notification test (error = the reason it failed)
+  void _say(String? error, String ok) {
+    messengerKey.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          duration: Duration(seconds: error == null ? 4 : 10),
+          content: Text(error == null ? ok : 'Could not send: $error')));
+  }
 
   // 2026-11-21: new popup asking before a running Pomodoro gets reset
   Future<bool> _confirmReset() async {
@@ -217,10 +228,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: Text(
                               'Notifications are blocked. Turn them on for Nexora in your phone\'s settings.',
                               style: TextStyle(color: AppColors.danger, fontSize: 12))),
-                    Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                            onPressed: rem.sendTest, child: const Text('Send a test notification'))),
+                    // 2026-12-22: both tests now tell you what happened, and why if it failed
+                    Wrap(spacing: 8, children: [
+                      TextButton(
+                          onPressed: () async =>
+                              _say(await rem.sendTest(), 'Test sent. Did it appear?'),
+                          child: const Text('Send a test notification')),
+                      TextButton(
+                          onPressed: () async => _say(await rem.sendTestInOneMinute(),
+                              'Set for 1 minute from now. Close the app and wait.'),
+                          child: const Text('Test in 1 minute')),
+                    ]),
                   ],
                 ]),
         ),

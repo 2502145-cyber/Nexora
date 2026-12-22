@@ -21,13 +21,14 @@ class AnalyticsScreen extends StatelessWidget {
     final p = context.watch<PomodoroProvider>();
     final log = context.watch<RoutineLogProvider>(); // 2026-12-19
     if (auth.isGuest) {
-      return const SafeArea(
+      // 2026-12-22: now has the "Your progress" title, like the Plan tab has "Plan"
+      return SafeArea(
           child: Padding(
-              padding: EdgeInsets.all(20),
-              child: Align(
-                  // 2026-11-21: stops the card stretching to fill the whole screen
-                  alignment: Alignment.topCenter,
-                  child: LockedCard('Not available in Guest mode')))); // 2026-11-21: new message
+              padding: const EdgeInsets.all(20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Your progress', style: heading),
+                const LockedCard('Not available in Guest mode'), // 2026-11-21: new message
+              ])));
     }
     final counts = p.last7();
     final top = counts.reduce((a, b) => a > b ? a : b);
@@ -157,6 +158,7 @@ class AnalyticsScreen extends StatelessWidget {
         bottomTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
+            reservedSize: 32, // 2026-12-22: was the default 22, which cut the day letters in half
             getTitlesWidget: (v, _) {
               final d = DateTime.now().subtract(Duration(days: 6 - v.toInt()));
               return Padding(

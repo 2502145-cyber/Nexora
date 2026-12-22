@@ -1,3 +1,4 @@
+// 2026-12-22: the timer is now clock-based (it stores WHEN it ends), so it stays exact in the background.
 import 'dart:async';
 import 'package:flutter/material.dart'; // 2026-11-21: was foundation.dart; material needed for the banner
 import '../core/services/storage_service.dart'; // 2026-12-10
@@ -8,12 +9,13 @@ import '../models/task.dart'; // 2026-11-21
 import 'auth_provider.dart';
 import 'task_provider.dart'; // 2026-11-21
 
-class PomodoroProvider extends ChangeNotifier {
+class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
   // 2026-12-10: now gets storage and loads saved history and timer lengths
   PomodoroProvider(this._auth, this._tasks, this._storage) {
     _data.addAll(_storage.loadHistory());
     _loadDurations();
     _auth.addListener(_onAuthChanged);
+    WidgetsBinding.instance.addObserver(this); // 2026-12-22: to know when the app goes to the background
   }
   final AuthProvider _auth;
   final TaskProvider _tasks; // 2026-11-21
@@ -22,8 +24,12 @@ class PomodoroProvider extends ChangeNotifier {
   int focusMin = 25, breakMin = 5, remaining = 0;
   bool isFocus = true, running = false;
   Timer? _timer;
+  DateTime? _endsAt; // 2026-12-22: when the running session ends (null while paused)
   String? activeTaskId; // 2026-11-21: the task the timer is working on
   bool Function()? routineIsBusy; // 2026-12-20: set in main.dart. True while a routine is running.
+  // 2026-12-22: set in main.dart. Used to show a phone notification when the session ends in the background.
+  void Function(DateTime at, String title, String body)? scheduleEnd;
+  void Function()? cancelEnd;
 
   // 2026-11-21: the active task, or null if none selected or it was deleted
   Task? get activeTask => activeTaskId == null ? null : _tasks.byId(activeTaskId!);
@@ -50,6 +56,8 @@ class PomodoroProvider extends ChangeNotifier {
 
   void _onAuthChanged() {
     _timer?.cancel();
+    _endsAt = null; // 2026-12-22
+    cancelEnd?.call();
     running = false;
     isFocus = true;
     activeTaskId = null; // 2026-11-21: no carry-over between accounts
@@ -72,7 +80,7 @@ class PomodoroProvider extends ChangeNotifier {
 
   void toggle() => running ? pause() : start();
 
-    void start() {
+  void start() {
     // 2026-12-20: Focus and routines never run together
     if (routineIsBusy?.call() ?? false) {
       messengerKey.currentState
@@ -80,23 +88,70 @@ class PomodoroProvider extends ChangeNotifier {
         ..showSnackBar(const SnackBar(content: Text('A routine is running. Pause or end it first.')));
       return;
     }
+    if (running) return; // 2026-12-22
+    // 2026-12-22: remember WHEN it ends, instead of counting ticks (ticks slow down in the background)
+    _endsAt = DateTime.now().add(Duration(seconds: remaining));
     running = true;
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      remaining--;
-      if (remaining <= 0) _finish();
-      notifyListeners();
-    });
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
     notifyListeners();
   }
 
+  // 2026-12-22: whole seconds left, worked out from the clock
+  int _secondsLeft() {
+    final end = _endsAt;
+    if (end == null) return remaining;
+    final ms = end.difference(DateTime.now()).inMilliseconds;
+    return ms <= 0 ? 0 : (ms / 1000).ceil();
+  }
+
+  // 2026-12-22: runs 4 times a second but only redraws when the shown second changes
+  void _tick() {
+    if (!running) return;
+    final left = _secondsLeft();
+    if (left <= 0) {
+      _finish();
+      notifyListeners();
+    } else if (left != remaining) {
+      remaining = left;
+      notifyListeners();
+    }
+  }
+
   void pause() {
+    if (!running) return;
+    final left = _secondsLeft(); // 2026-12-22: keep the exact time that was left
     _timer?.cancel();
+    _endsAt = null;
+    cancelEnd?.call();
     running = false;
+    if (left <= 0) {
+      _finish(); // it ran out a moment before you tapped
+    } else {
+      remaining = left;
+    }
     notifyListeners();
+  }
+
+  // 2026-12-22: going to the background schedules a "time's up" notification; coming back removes it
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && running && _endsAt != null) {
+      scheduleEnd?.call(
+        _endsAt!,
+        isFocus ? 'Focus session done' : 'Break is over',
+        isFocus ? 'Nice work. Time for a break.' : 'Ready for the next Pomodoro?',
+      );
+    } else if (state == AppLifecycleState.resumed) {
+      cancelEnd?.call();
+      _tick(); // catch up straight away, without waiting for the next tick
+    }
   }
 
   void reset() {
     _timer?.cancel();
+    _endsAt = null; // 2026-12-22
+    cancelEnd?.call();
     running = false;
     remaining = total;
     notifyListeners();
@@ -107,6 +162,8 @@ class PomodoroProvider extends ChangeNotifier {
     if (isFocus) return;
     final wasRunning = running;
     _timer?.cancel();
+    _endsAt = null; // 2026-12-22
+    cancelEnd?.call();
     running = false;
     isFocus = true;
     remaining = total;
@@ -119,10 +176,13 @@ class PomodoroProvider extends ChangeNotifier {
 
   void _finish() {
     _timer?.cancel();
+    final endedAt = _endsAt ?? DateTime.now(); // 2026-12-22: the real end time, even if the app was asleep
+    _endsAt = null;
+    cancelEnd?.call();
     running = false;
     if (isFocus) {
       (_data[_auth.ownerKey] ??= [])
-          .add(PomodoroSession(DateTime.now(), focusMin, activeTaskId)); // 2026-11-21: stores the task id
+          .add(PomodoroSession(endedAt, focusMin, activeTaskId)); // 2026-11-21: stores the task id
       _storage.saveHistory(_data); // 2026-12-10
       // 2026-11-21: credit the active task and auto-tick it if it hit its target
       final task = activeTask;
@@ -172,6 +232,8 @@ class PomodoroProvider extends ChangeNotifier {
     breakMin = rest ?? breakMin;
     _storage.saveDurations(_auth.ownerKey, focusMin, breakMin); // 2026-12-10
     _timer?.cancel();
+    _endsAt = null; // 2026-12-22
+    cancelEnd?.call();
     running = false;
     remaining = total;
     notifyListeners();
@@ -188,6 +250,7 @@ class PomodoroProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this); // 2026-12-22
     _auth.removeListener(_onAuthChanged);
     _timer?.cancel();
     super.dispose();

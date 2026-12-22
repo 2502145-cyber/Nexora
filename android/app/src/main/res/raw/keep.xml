@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2026-12-22: stops the release build from deleting the notification icon.
+     The app looks the icon up by its name, so Android thinks it is unused. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_nexora,@mipmap/ic_launcher" />

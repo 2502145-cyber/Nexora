@@ -32,6 +32,15 @@ Future<void> main() async {
   final runner = RoutineRunProvider(auth, routineLog);
   pomodoro.routineIsBusy = () => runner.busy;
   runner.focusIsRunning = () => pomodoro.running;
+  // 2026-12-22: when the app is in the background, a phone notification tells you a Pomodoro or routine block ended
+  pomodoro.scheduleEnd = (at, title, body) {
+    notifications.scheduleOnce(NotificationService.focusEndId, at, title, body);
+  };
+  pomodoro.cancelEnd = () => notifications.cancel(NotificationService.focusEndId);
+  runner.scheduleEnd = (at, title, body) {
+    notifications.scheduleOnce(NotificationService.routineEndId, at, title, body);
+  };
+  runner.cancelEnd = () => notifications.cancel(NotificationService.routineEndId);
 
   // 2026-12-10: on any account change, remove banners so task titles don't leak to the next person
   auth.addListener(() {

@@ -27,6 +27,7 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
   final _confirm = TextEditingController(); // 2026-12-10
   bool _login = true;
   bool _busy = false; // 2026-12-10: true while hashing, blocks double taps
+  bool _showPass = false; // 2026-12-22: the eye icon on the password fields
 
   // 2026-12-19: one quick side-to-side shake when login or register fails
   late final AnimationController _shake =
@@ -91,6 +92,13 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
         ),
       );
 
+  // 2026-12-22: the show / hide password icon
+  Widget _eye() => IconButton(
+        tooltip: _showPass ? 'Hide password' : 'Show password',
+        icon: Icon(_showPass ? Icons.visibility_off_rounded : Icons.visibility_rounded),
+        onPressed: () => setState(() => _showPass = !_showPass),
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
@@ -149,8 +157,8 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                       TextFormField(
                           key: const ValueKey('pass'),
                           controller: _pass,
-                          obscureText: true,
-                          decoration: const InputDecoration(labelText: 'Password'),
+                          obscureText: !_showPass, // 2026-12-22
+                          decoration: InputDecoration(labelText: 'Password', suffixIcon: _eye()),
                           validator: _login ? requiredField : passwordField), // 2026-12-10
                       const SizedBox(height: 12),
                       // 2026-12-10: confirm password, only when registering
@@ -159,7 +167,7 @@ class _AuthScreenState extends State<AuthScreen> with SingleTickerProviderStateM
                           TextFormField(
                               key: const ValueKey('confirm'),
                               controller: _confirm,
-                              obscureText: true,
+                              obscureText: !_showPass, // 2026-12-22: same eye controls both fields
                               decoration: const InputDecoration(labelText: 'Confirm password'),
                               validator: (v) =>
                                   v == _pass.text ? null : 'Passwords do not match')),

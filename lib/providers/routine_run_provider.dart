@@ -2,6 +2,7 @@
 // It is clock-based: it stores WHEN the current block ends, not a count of ticks.
 // So if the phone sleeps or the app is in the background, the time is still right when you come back.
 // 2026-12-19: now also handles Reps blocks (no timer, you tap Done) and logs your work for the Progress tab.
+// 2026-12-22: when the app goes to the background, a phone notification is set for the end of the current block.
 import 'dart:async';
 import 'package:flutter/material.dart'; // 2026-12-20: was foundation.dart, material is needed for the SnackBar
 import 'package:flutter/services.dart';
@@ -11,9 +12,10 @@ import '../models/routine_entry.dart';
 import 'auth_provider.dart';
 import 'routine_log_provider.dart';
 
-class RoutineRunProvider extends ChangeNotifier {
+class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
   RoutineRunProvider(this._auth, this._log) {
     _auth.addListener(end); // logging in or out stops any running routine
+    WidgetsBinding.instance.addObserver(this); // 2026-12-22
   }
   final AuthProvider _auth;
   final RoutineLogProvider _log; // 2026-12-19
@@ -28,8 +30,11 @@ class RoutineRunProvider extends ChangeNotifier {
   Duration _left = Duration.zero; // time left in the current block (used while paused)
   Timer? _ticker;
   bool Function()? focusIsRunning; // 2026-12-20: set in main.dart. True while a Focus session is running.
+  // 2026-12-22: set in main.dart. Shows a phone notification when a block ends while the app is in the background.
+  void Function(DateTime at, String title, String body)? scheduleEnd;
+  void Function()? cancelEnd;
   bool get loaded => routine != null;
-  
+
   // 2026-12-20: true while a timed block counts down, or while a Reps block waits for Done.
   // (A routine that is only paused does not count, so Focus may run then.)
   bool get busy =>
@@ -92,8 +97,8 @@ class RoutineRunProvider extends ChangeNotifier {
   void start() {
     if (!loaded || finished || running || steps.isEmpty) return;
     if (steps[index].isReps) return;
-     // 2026-12-19: a Reps block has no timer, it waits for Done
-         // 2026-12-20: Focus and routines never run together
+    // 2026-12-19: a Reps block has no timer, it waits for Done
+    // 2026-12-20: Focus and routines never run together
     if (focusIsRunning?.call() ?? false) {
       messengerKey.currentState
         ?..hideCurrentSnackBar()
@@ -112,7 +117,19 @@ class RoutineRunProvider extends ChangeNotifier {
     if (_left.isNegative) _left = Duration.zero;
     running = false;
     _ticker?.cancel();
+    cancelEnd?.call(); // 2026-12-22
     notifyListeners();
+  }
+
+  // 2026-12-22: going to the background sets a notification for the end of this block; coming back removes it
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && running && _endsAt != null && routine != null) {
+      scheduleEnd?.call(_endsAt!, routine!.name, 'This block is finished. Open Nexora to continue.');
+    } else if (state == AppLifecycleState.resumed) {
+      cancelEnd?.call();
+      if (running) _tick(); // catch up straight away
+    }
   }
 
   void _startTicker() {
@@ -144,6 +161,7 @@ class RoutineRunProvider extends ChangeNotifier {
   // 2026-12-19: the timer stops and the routine waits for you to do your reps
   void _waitForReps() {
     _ticker?.cancel();
+    cancelEnd?.call(); // 2026-12-22
     running = false;
     _endsAt = null;
     _left = Duration.zero;
@@ -185,6 +203,7 @@ class RoutineRunProvider extends ChangeNotifier {
 
   void _finish() {
     _ticker?.cancel();
+    cancelEnd?.call(); // 2026-12-22
     running = false;
     finished = true;
     _endsAt = null;
@@ -227,6 +246,7 @@ class RoutineRunProvider extends ChangeNotifier {
       }
     }
     _ticker?.cancel();
+    cancelEnd?.call(); // 2026-12-22
     running = false;
     finished = false;
     routine = null;
@@ -239,6 +259,7 @@ class RoutineRunProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this); // 2026-12-22
     _auth.removeListener(end);
     _ticker?.cancel();
     super.dispose();
