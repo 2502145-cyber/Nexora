@@ -15,10 +15,12 @@ import '../../widgets/draw_check.dart'; // 2026-12-19
 import '../../widgets/due_picker.dart'; // 2026-12-20
 import '../../widgets/empty_state.dart'; // 2026-12-14
 import '../../widgets/free_banner.dart';
+import '../../widgets/number_stepper.dart'; // 2026-12-23
 import '../../widgets/odometer.dart'; // 2026-12-19
 import '../../widgets/week_strip.dart'; // 2026-12-20
 
 // 2026-12-20: now a StatefulWidget, because it remembers which day is picked in the week strip
+// 2026-12-23: tap a task to edit it, hold and drag to reorder, one sheet for add and edit.
 class TodoScreen extends StatefulWidget {
   const TodoScreen({super.key});
 
@@ -28,30 +30,43 @@ class TodoScreen extends StatefulWidget {
 
 // 2026-12-20: one group of tasks under a heading (the heading is skipped when label is null)
 class _Section {
-  const _Section(this.label, this.tasks, {this.carried = false});
+  const _Section(this.label, this.tasks, {this.carried = false, this.reorder = false});
   final String? label;
   final List<Task> tasks;
   final bool carried; // the "Carried over" group gets a "Move to today" button
+  final bool reorder; // 2026-12-23: tasks in this group can be dragged up and down
 }
 
 class _TodoScreenState extends State<TodoScreen> {
   DateTime? _selected; // 2026-12-20: the day filtered by the week strip (null = show all)
 
-  void _add() {
-    final c = TextEditingController();
-    int target = 0;
-    DateTime? due; // 2026-12-20
-    bool hasTime = false; // 2026-12-20
+  // 2026-12-23: one sheet for both adding a task and editing one (tap a task to edit it)
+  void _add() => _sheet();
+
+  void _sheet({Task? edit}) {
+    final c = TextEditingController(text: edit?.title ?? '');
+    c.selection = TextSelection.collapsed(offset: c.text.length); // cursor at the end
+    int target = edit?.target ?? 0;
+    DateTime? due = edit?.due; // 2026-12-20
+    bool hasTime = edit?.hasTime ?? false; // 2026-12-20
     final canDue = context.read<AuthProvider>().canUseDeadlines; // 2026-12-20
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
         void submit() {
-          if (c.text.trim().isNotEmpty) {
-            context
-                .read<TaskProvider>()
-                .add(c.text.trim(), target: target, due: due, hasTime: hasTime);
+          final text = c.text.trim();
+          final tasks = context.read<TaskProvider>();
+          if (edit != null) {
+            // an empty title keeps the old one, the other changes are still saved
+            tasks.update(edit,
+                title: text.isEmpty ? edit.title : text,
+                target: target,
+                setDeadline: canDue,
+                due: due,
+                hasTime: hasTime);
+          } else if (text.isNotEmpty) {
+            tasks.add(text, target: target, due: due, hasTime: hasTime);
           }
           Navigator.pop(ctx);
         }
@@ -63,11 +78,12 @@ class _TodoScreenState extends State<TodoScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('New task', style: heading), // 2026-12-14 (2026-12-20: no const, heading follows dark mode)
+                Text(edit == null ? 'New task' : 'Edit task', style: heading), // 2026-12-14 (2026-12-20: no const, heading follows dark mode)
                 const SizedBox(height: 12),
                 TextField(
                   controller: c,
                   autofocus: true,
+                  textCapitalization: TextCapitalization.sentences, // 2026-12-23
                   decoration: const InputDecoration(hintText: 'What do you want to get done?'),
                   onSubmitted: (_) => submit(),
                 ),
@@ -91,24 +107,24 @@ class _TodoScreenState extends State<TodoScreen> {
                         style: TextStyle(color: AppColors.muted)),
                   ]),
                 const SizedBox(height: 12),
+                // 2026-12-23: now the shared stepper, so you can tap the number and type it
                 Row(children: [
                   Text('Pomodoros', style: TextStyle(color: AppColors.muted)),
                   const Spacer(),
-                  IconButton(
-                      icon: const Icon(Icons.remove_circle_outline),
-                      onPressed: target > 0 ? () => setS(() => target--) : null),
-                  SizedBox(
-                      width: 44,
-                      child: Text(target == 0 ? 'None' : '$target', textAlign: TextAlign.center)),
-                  IconButton(
-                      icon: const Icon(Icons.add_circle_outline),
-                      onPressed: target < 12 ? () => setS(() => target++) : null),
+                  NumberStepper(
+                      value: target,
+                      min: 0,
+                      max: 12,
+                      zeroLabel: 'None',
+                      onChanged: (v) => setS(() => target = v)),
                 ]),
                 const SizedBox(height: 8),
                 // 2026-12-14: the Add button now gets its own full-width row
                 SizedBox(
                     width: double.infinity,
-                    child: FilledButton(onPressed: submit, child: const Text('Add task'))),
+                    child: FilledButton(
+                        onPressed: submit,
+                        child: Text(edit == null ? 'Add task' : 'Save'))),
               ]),
         );
       }),
@@ -197,6 +213,7 @@ class _TodoScreenState extends State<TodoScreen> {
   }
 
   // 2026-12-20: splits the list into groups: Carried over, Today, each upcoming day, No date, Done earlier
+  // 2026-12-23: inside a day the tasks keep the order you gave them (drag to change it).
   List<_Section> _sections(List<Task> list, DateTime today) {
     DateTime? dayOf(Task t) => t.due == null ? null : dateOnly(t.due!);
     final hasDates = list.any((t) => t.due != null);
@@ -204,12 +221,11 @@ class _TodoScreenState extends State<TodoScreen> {
     // a day picked in the week strip shows only that day
     if (_selected != null) {
       final day = _selected!;
-      final only = list.where((t) => t.due != null && sameDay(t.due!, day)).toList()
-        ..sort(_byDue);
-      return [_Section(null, only)];
+      final only = [for (final t in list) if (t.due != null && sameDay(t.due!, day)) t];
+      return [_Section(null, only, reorder: true)];
     }
     // nobody has a deadline yet (or a Guest): the plain list, as before
-    if (!hasDates) return [_Section(null, list)];
+    if (!hasDates) return [_Section(null, List.of(list), reorder: true)];
 
     final carried = <Task>[];
     final todayList = <Task>[];
@@ -228,32 +244,46 @@ class _TodoScreenState extends State<TodoScreen> {
         todayList.add(t);
       }
     }
+    // these two groups span several days under one heading, so they stay sorted by deadline
     carried.sort(_byDue);
-    todayList.sort(_byDue);
-    future.sort(_byDue);
     doneEarlier.sort(_byDue);
 
     final out = <_Section>[
       _Section('Carried over', carried, carried: true),
-      _Section('Today', todayList),
+      _Section('Today', todayList, reorder: true),
     ];
-    // one heading per upcoming day ("Tomorrow", "Mon, 21 Dec", ...)
-    DateTime? current;
-    List<Task> group = [];
+    // one heading per upcoming day ("Tomorrow", "Mon, 21 Dec", ...), the days in date order
+    final days = <DateTime, List<Task>>{};
     for (final t in future) {
-      final d = dayOf(t)!;
-      if (current == null || !sameDay(current, d)) {
-        if (current != null) out.add(_Section(dayLabel(current), group));
-        current = d;
-        group = [];
-      }
-      group.add(t);
+      (days[dayOf(t)!] ??= []).add(t);
     }
-    if (current != null) out.add(_Section(dayLabel(current), group));
-    out.add(_Section('No date', noDate));
+    final dayKeys = days.keys.toList()..sort();
+    for (final d in dayKeys) {
+      out.add(_Section(dayLabel(d), days[d]!, reorder: true));
+    }
+    out.add(_Section('No date', noDate, reorder: true));
     out.add(_Section('Done earlier', doneEarlier));
     return out;
   }
+
+  // 2026-12-23: how a task looks while it is being dragged: it lifts a little and gets a soft shadow
+  Widget _lift(Widget child, int index, Animation<double> animation) => AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (context, c) {
+          final k = Motion.reduced(context) ? 0.0 : Curves.easeOut.transform(animation.value);
+          return Transform.scale(
+            scale: 1 + 0.03 * k,
+            child: Material(
+              color: Colors.transparent,
+              elevation: 8 * k,
+              shadowColor: Colors.black38,
+              borderRadius: BorderRadius.circular(22),
+              child: c,
+            ),
+          );
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -283,20 +313,8 @@ class _TodoScreenState extends State<TodoScreen> {
     final sections = _sections(list, today);
     final filtered = _selected != null;
 
-    final children = <Widget>[];
-    for (final s in sections) {
-      if (s.tasks.isEmpty) continue;
-      if (s.label != null) {
-        children.add(_SectionHeader(
-          label: s.label!,
-          actionLabel: s.carried ? 'Move to today' : null,
-          onAction: s.carried
-              ? () => tasks.moveToToday(s.tasks.where((t) => !t.done).toList())
-              : null,
-        ));
-      }
-      for (final t in s.tasks) {
-        children.add(_TaskTile(
+    // 2026-12-23: one task card (used by both the plain and the draggable lists)
+    Widget tile(Task t) => _TaskTile(
           key: ValueKey(t.id), // 2026-12-19: keeps each card's own state when a neighbour is deleted
           task: t,
           isActive: pomo.activeTaskId == t.id,
@@ -309,105 +327,166 @@ class _TodoScreenState extends State<TodoScreen> {
           onSelect: () => pomo.toggleActive(t.id),
           onDelete: () => _delete(t, tasks),
           onReschedule: canDue ? () => _reschedule(t) : null, // 2026-12-20
+          onEdit: () => _sheet(edit: t), // 2026-12-23: tap the card to edit it
+        );
+
+    const sidePad = EdgeInsets.symmetric(horizontal: 20);
+
+    // 2026-12-23: the screen is now made of slivers, so a dragged task can scroll the page near the edges
+    final slivers = <Widget>[
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+        sliver: SliverList(
+          delegate: SliverChildListDelegate([
+            Text('To Do', style: heading), // 2026-12-20: was "Today", now that tasks can have other days
+            // 2026-12-19: "N left" rolls like an odometer, and the line grows in when the first task is added
+            AnimatedSize(
+              duration: Motion.of(context),
+              curve: Motion.curve,
+              child: list.isEmpty
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Odometer(
+                          value: left,
+                          suffix: ' left',
+                          style: TextStyle(color: AppColors.muted)),
+                    ),
+            ),
+            const SizedBox(height: 16),
+            // 2026-12-20: the week strip appears once any task has a deadline
+            AnimatedSize(
+              duration: Motion.of(context),
+              curve: Motion.curve,
+              child: hasDates
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(children: [
+                        WeekStrip(
+                          counts: counts,
+                          selected: _selected,
+                          onTap: (day) => setState(
+                              () => _selected = _selected != null && sameDay(_selected!, day)
+                                  ? null
+                                  : day),
+                        ),
+                        if (filtered)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Row(children: [
+                              Text('Showing ${dayLabel(_selected!)}',
+                                  style: TextStyle(color: AppColors.muted)),
+                              const Spacer(),
+                              TextButton(
+                                  onPressed: () => setState(() => _selected = null),
+                                  child: const Text('Show all')),
+                            ]),
+                          ),
+                      ]),
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+            // 2026-12-19: the "You're free" banner grows and fades in (its tick then draws itself)
+            AnimatedSize(
+              duration: Motion.of(context),
+              curve: Motion.curve,
+              child: AnimatedSwitcher(
+                duration: Motion.of(context),
+                child: allDone && !filtered
+                    ? const FreeBanner(key: ValueKey('free'))
+                    : const SizedBox(key: ValueKey('busy'), width: double.infinity),
+              ),
+            ),
+            // 2026-12-19: the empty screen fades away when the first task arrives (and back if all are deleted)
+            AnimatedSize(
+              duration: Motion.of(context),
+              curve: Motion.curve,
+              child: AnimatedSwitcher(
+                duration: Motion.of(context),
+                child: list.isEmpty
+                    ? const EmptyState(
+                        key: ValueKey('empty'),
+                        title: 'A clear day',
+                        message: 'Tap + to add your first task.')
+                    : const SizedBox(key: ValueKey('has-tasks'), width: double.infinity),
+              ),
+            ),
+            // 2026-12-20: a picked day with nothing due
+            if (filtered && sections.every((s) => s.tasks.isEmpty))
+              Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                      child: Text('Nothing due this day.',
+                          style: TextStyle(color: AppColors.muted)))),
+          ]),
+        ),
+      ),
+    ];
+
+    for (final s in sections) {
+      if (s.tasks.isEmpty) continue;
+      if (s.label != null) {
+        slivers.add(SliverPadding(
+          padding: sidePad,
+          sliver: SliverToBoxAdapter(
+            child: _SectionHeader(
+              label: s.label!,
+              actionLabel: s.carried ? 'Move to today' : null,
+              onAction: s.carried
+                  ? () => tasks.moveToToday(s.tasks.where((t) => !t.done).toList())
+                  : null,
+            ),
+          ),
+        ));
+      }
+      if (s.reorder) {
+        // 2026-12-23: hold a card, then drag it up or down. The others slide out of the way.
+        slivers.add(SliverPadding(
+          padding: sidePad,
+          sliver: SliverReorderableList(
+            itemCount: s.tasks.length,
+            itemBuilder: (context, i) => ReorderableDelayedDragStartListener(
+              key: ValueKey('drag-${s.tasks[i].id}'),
+              index: i,
+              child: tile(s.tasks[i]),
+            ),
+            proxyDecorator: _lift,
+            onReorderStart: (_) => HapticFeedback.selectionClick(),
+            onReorder: (oldI, newI) {
+              if (newI > oldI) newI -= 1; // Flutter counts the new place before the task was lifted out
+              tasks.reorder(s.tasks, oldI, newI);
+            },
+          ),
+        ));
+      } else {
+        slivers.add(SliverPadding(
+          padding: sidePad,
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, i) => tile(s.tasks[i]),
+              childCount: s.tasks.length,
+            ),
+          ),
         ));
       }
     }
 
+    // 2026-12-14: tells people the gestures exist (2026-12-23: and the drag)
+    slivers.add(SliverPadding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+      sliver: SliverToBoxAdapter(
+        child: list.isEmpty
+            ? const SizedBox.shrink()
+            : Center(
+                child: Text('Swipe left to delete · hold and drag to reorder',
+                    style: TextStyle(color: AppColors.muted, fontSize: 12))),
+      ),
+    ));
+
     return Scaffold(
       floatingActionButton: FloatingActionButton(
           tooltip: 'New task', onPressed: _add, child: const Icon(Icons.add_rounded)),
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 96), children: [
-          Text('To Do', style: heading), // 2026-12-20: was "Today", now that tasks can have other days
-          // 2026-12-19: "N left" rolls like an odometer, and the line grows in when the first task is added
-          AnimatedSize(
-            duration: Motion.of(context),
-            curve: Motion.curve,
-            child: list.isEmpty
-                ? const SizedBox(width: double.infinity)
-                : Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Odometer(
-                        value: left,
-                        suffix: ' left',
-                        style: TextStyle(color: AppColors.muted)),
-                  ),
-          ),
-          const SizedBox(height: 16),
-          // 2026-12-20: the week strip appears once any task has a deadline
-          AnimatedSize(
-            duration: Motion.of(context),
-            curve: Motion.curve,
-            child: hasDates
-                ? Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Column(children: [
-                      WeekStrip(
-                        counts: counts,
-                        selected: _selected,
-                        onTap: (day) => setState(
-                            () => _selected = _selected != null && sameDay(_selected!, day)
-                                ? null
-                                : day),
-                      ),
-                      if (filtered)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Row(children: [
-                            Text('Showing ${dayLabel(_selected!)}',
-                                style: TextStyle(color: AppColors.muted)),
-                            const Spacer(),
-                            TextButton(
-                                onPressed: () => setState(() => _selected = null),
-                                child: const Text('Show all')),
-                          ]),
-                        ),
-                    ]),
-                  )
-                : const SizedBox(width: double.infinity),
-          ),
-          // 2026-12-19: the "You're free" banner grows and fades in (its tick then draws itself)
-          AnimatedSize(
-            duration: Motion.of(context),
-            curve: Motion.curve,
-            child: AnimatedSwitcher(
-              duration: Motion.of(context),
-              child: allDone && !filtered
-                  ? const FreeBanner(key: ValueKey('free'))
-                  : const SizedBox(key: ValueKey('busy'), width: double.infinity),
-            ),
-          ),
-          // 2026-12-19: the empty screen fades away when the first task arrives (and back if all are deleted)
-          AnimatedSize(
-            duration: Motion.of(context),
-            curve: Motion.curve,
-            child: AnimatedSwitcher(
-              duration: Motion.of(context),
-              child: list.isEmpty
-                  ? const EmptyState(
-                      key: ValueKey('empty'),
-                      title: 'A clear day',
-                      message: 'Tap + to add your first task.')
-                  : const SizedBox(key: ValueKey('has-tasks'), width: double.infinity),
-            ),
-          ),
-          // 2026-12-20: a picked day with nothing due
-          if (filtered && children.isEmpty)
-            Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Center(
-                    child: Text('Nothing due this day.',
-                        style: TextStyle(color: AppColors.muted)))),
-          ...children,
-          // 2026-12-14: tells people the swipe exists
-          if (list.isNotEmpty)
-            Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Center(
-                    child: Text('Swipe a task left to delete it',
-                        style: TextStyle(color: AppColors.muted, fontSize: 12)))),
-        ]),
-      ),
+      body: SafeArea(child: CustomScrollView(slivers: slivers)),
     );
   }
 }
@@ -447,6 +526,7 @@ class _TaskTile extends StatefulWidget {
     required this.onSelect,
     required this.onDelete,
     this.onReschedule,
+    required this.onEdit,
   });
   final Task task;
   final bool isActive;
@@ -455,6 +535,7 @@ class _TaskTile extends StatefulWidget {
   final VoidCallback onSelect;
   final VoidCallback onDelete;
   final VoidCallback? onReschedule; // 2026-12-20: null for Guests
+  final VoidCallback onEdit; // 2026-12-23: tapping the card opens it for editing
 
   @override
   State<_TaskTile> createState() => _TaskTileState();
@@ -501,63 +582,68 @@ class _TaskTileState extends State<_TaskTile> {
           ),
         ),
         onDismissed: (_) => widget.onDelete(),
-        // 2026-12-19: AnimatedContainer, so the blue border fades in and out when the task is selected
-        child: AnimatedContainer(
-          duration: Motion.of(context),
-          curve: Motion.curve,
-          // 2026-12-14: roomier card (was a ListTile)
-          padding: const EdgeInsets.fromLTRB(8, 12, 4, 12),
-          decoration: cardBox().copyWith(
-              border: Border.all(
-                  color: isActive ? AppColors.blue : AppColors.line,
-                  width: isActive ? 1.5 : 1)),
-          child: Row(children: [
-            _RoundCheck(done: t.done, onTap: widget.onCheck),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                // 2026-12-19: the title colour fades to grey when done.
-                // (The strikethrough line switches on halfway through. Flutter cannot fade it.)
-                AnimatedDefaultTextStyle(
-                  duration: Motion.of(context),
-                  curve: Motion.curve,
-                  style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                      decoration: t.done ? TextDecoration.lineThrough : null,
-                      color: t.done ? AppColors.muted : AppColors.text),
-                  child: Text(t.title),
-                ),
-                // 2026-12-20: the deadline pill. Tap it to change the deadline.
-                if (t.due != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: _DuePill(
-                        text: dueText(t.due!, t.hasTime),
-                        soft: widget.carried || t.done,
-                        onTap: widget.onReschedule),
+        // 2026-12-23: tapping the card (not the tick, the play button or the deadline pill) edits the task
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onEdit,
+          // 2026-12-19: AnimatedContainer, so the blue border fades in and out when the task is selected
+          child: AnimatedContainer(
+            duration: Motion.of(context),
+            curve: Motion.curve,
+            // 2026-12-14: roomier card (was a ListTile)
+            padding: const EdgeInsets.fromLTRB(8, 12, 4, 12),
+            decoration: cardBox().copyWith(
+                border: Border.all(
+                    color: isActive ? AppColors.blue : AppColors.line,
+                    width: isActive ? 1.5 : 1)),
+            child: Row(children: [
+              _RoundCheck(done: t.done, onTap: widget.onCheck),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  // 2026-12-19: the title colour fades to grey when done.
+                  // (The strikethrough line switches on halfway through. Flutter cannot fade it.)
+                  AnimatedDefaultTextStyle(
+                    duration: Motion.of(context),
+                    curve: Motion.curve,
+                    style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                        decoration: t.done ? TextDecoration.lineThrough : null,
+                        color: t.done ? AppColors.muted : AppColors.text),
+                    child: Text(t.title),
                   ),
-                if (t.target > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: t.target > 8
-                        ? Text('${t.completed}/${t.target} Pomodoros',
-                            style: TextStyle(color: AppColors.muted))
-                        : Wrap(spacing: 4, runSpacing: 4, children: [
-                            for (var i = 0; i < t.target; i++) _Dot(filled: i < t.completed),
-                          ]),
-                  ),
-              ]),
-            ),
-            if (!t.done)
-              IconButton(
-                  // 2026-11-22: back to select-only. Marks the task for the timer, does not start it
-                  tooltip: isActive ? 'Selected for focus' : 'Select for focus',
-                  icon: Icon(isActive ? Icons.play_circle_filled : Icons.play_circle_outline,
-                      size: 30, color: isActive ? AppColors.blue : AppColors.muted),
-                  onPressed: widget.onSelect),
-          ]),
+                  // 2026-12-20: the deadline pill. Tap it to change the deadline.
+                  if (t.due != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: _DuePill(
+                          text: dueText(t.due!, t.hasTime),
+                          soft: widget.carried || t.done,
+                          onTap: widget.onReschedule),
+                    ),
+                  if (t.target > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: t.target > 8
+                          ? Text('${t.completed}/${t.target} Pomodoros',
+                              style: TextStyle(color: AppColors.muted))
+                          : Wrap(spacing: 4, runSpacing: 4, children: [
+                              for (var i = 0; i < t.target; i++) _Dot(filled: i < t.completed),
+                            ]),
+                    ),
+                ]),
+              ),
+              if (!t.done)
+                IconButton(
+                    // 2026-11-22: back to select-only. Marks the task for the timer, does not start it
+                    tooltip: isActive ? 'Selected for focus' : 'Select for focus',
+                    icon: Icon(isActive ? Icons.play_circle_filled : Icons.play_circle_outline,
+                        size: 30, color: isActive ? AppColors.blue : AppColors.muted),
+                    onPressed: widget.onSelect),
+            ]),
+          ),
         ),
       ),
     );

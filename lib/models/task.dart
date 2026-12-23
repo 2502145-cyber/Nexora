@@ -12,7 +12,7 @@ class Task {
   }) : createdAt = createdAt ?? DateTime.now();
 
   final String id;
-  final String title;
+  String title; // 2026-12-23: no longer final, so a task can be renamed (edit by tapping it)
   int target; // 2026-11-21: Pomodoros assigned to this task (0 = none)
   int completed; // 2026-11-21: Pomodoros finished on this task
   bool done;

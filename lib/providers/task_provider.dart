@@ -30,11 +30,72 @@ class TaskProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  // 2026-12-23: puts a task among the others of its day: after every task of that day that is not later
+  // than it (day-only tasks first, then by time). A task with no date goes to the end.
+  // You can drag tasks into any order afterwards, and that order is kept.
+  void _place(Task t) {
+    final mine = _data[_auth.ownerKey];
+    if (mine == null) return;
+    mine.remove(t);
+    final due = t.due;
+    var at = mine.length;
+    if (due != null) {
+      var last = -1; // the last task of that day that is not later than this one
+      var first = -1; // the first task of that day
+      for (var i = 0; i < mine.length; i++) {
+        final o = mine[i].due;
+        if (o == null || !sameDay(o, due)) continue;
+        if (first == -1) first = i;
+        if (o.compareTo(due) <= 0) last = i;
+      }
+      if (last != -1) {
+        at = last + 1;
+      } else if (first != -1) {
+        at = first;
+      }
+    }
+    mine.insert(at, t);
+  }
+
   // 2026-12-19: added due and hasTime (a task with no due date has no deadline)
   void add(String title, {int target = 0, DateTime? due, bool hasTime = false}) {
-    (_data[_auth.ownerKey] ??= []).add(Task(
-        DateTime.now().microsecondsSinceEpoch.toString(), title,
-        target: target, due: due, hasTime: due != null && hasTime));
+    final t = Task(DateTime.now().microsecondsSinceEpoch.toString(), title,
+        target: target, due: due, hasTime: due != null && hasTime);
+    (_data[_auth.ownerKey] ??= []).add(t);
+    _place(t); // 2026-12-23
+    _changed();
+  }
+
+  // 2026-12-23: the edit sheet. Changes the title and Pomodoro target, and the deadline too if setDeadline is true
+  // (Guests have no deadlines, so for them it stays false).
+  void update(Task t,
+      {required String title,
+      required int target,
+      bool setDeadline = false,
+      DateTime? due,
+      bool hasTime = false}) {
+    t.title = title;
+    t.target = target;
+    if (setDeadline) {
+      t.due = due;
+      t.hasTime = due != null && hasTime;
+      _place(t);
+    }
+    _changed();
+  }
+
+  // 2026-12-23: a drag in the list. `group` is the tasks as shown on screen, oldIndex/newIndex are places in it.
+  // The tasks swap places only with each other, so every other group stays exactly where it is.
+  void reorder(List<Task> group, int oldIndex, int newIndex) {
+    final mine = _data[_auth.ownerKey];
+    if (mine == null || oldIndex == newIndex) return;
+    final slots = [for (final t in group) mine.indexOf(t)]..sort();
+    if (slots.contains(-1)) return;
+    final moved = List<Task>.of(group);
+    moved.insert(newIndex, moved.removeAt(oldIndex));
+    for (var i = 0; i < slots.length; i++) {
+      mine[slots[i]] = moved[i];
+    }
     _changed();
   }
 
@@ -42,6 +103,7 @@ class TaskProvider extends ChangeNotifier {
   void setDue(Task t, DateTime? due, bool hasTime) {
     t.due = due;
     t.hasTime = due != null && hasTime;
+    _place(t); // 2026-12-23
     _changed();
   }
 
@@ -54,6 +116,7 @@ class TaskProvider extends ChangeNotifier {
       t.due = t.hasTime
           ? DateTime(today.year, today.month, today.day, d.hour, d.minute)
           : today;
+      _place(t); // 2026-12-23
     }
     _changed();
   }
