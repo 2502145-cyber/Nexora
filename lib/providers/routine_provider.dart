@@ -38,6 +38,15 @@ class RoutineProvider extends ChangeNotifier {
     _changed();
   }
 
+  // 2026-12-24: a drag in the Plan tab. newIndex is already the final place in the list.
+  void reorder(int oldIndex, int newIndex) {
+    final mine = _data[_auth.ownerKey];
+    if (mine == null || oldIndex == newIndex) return;
+    if (oldIndex < 0 || oldIndex >= mine.length || newIndex < 0 || newIndex >= mine.length) return;
+    mine.insert(newIndex, mine.removeAt(oldIndex));
+    _changed();
+  }
+
   // Undo after a swipe delete: puts the routine back at its old position
   void restore(Routine r, int index) {
     final mine = (_data[_auth.ownerKey] ??= []);

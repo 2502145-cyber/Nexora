@@ -1,3 +1,6 @@
+// 2026-12-24: both charts are now animated line graphs with a colour gradient
+// (blue for Focus, violet for Routines). The line draws itself from left to right.
+// Touch a point to see its value.
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -30,7 +33,7 @@ class AnalyticsScreen extends StatelessWidget {
                 const LockedCard('Not available in Guest mode'), // 2026-11-21: new message
               ])));
     }
-    final counts = p.last7();
+    final counts = p.last7().map((c) => c.toDouble()).toList();
     final top = counts.reduce((a, b) => a > b ? a : b);
     // 2026-12-19: active minutes per day from routines
     final mins = log.last7Seconds().map((s) => s / 60).toList();
@@ -46,36 +49,23 @@ class AnalyticsScreen extends StatelessWidget {
             suffix: ' Pomodoros completed in total',
             style: TextStyle(color: AppColors.muted)),
         const SizedBox(height: 16),
+        // 2026-12-24: the Focus graph (blue)
         Container(
-          height: 260,
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 12),
+          height: 270,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
           decoration: cardBox(),
-          // 2026-12-19: the bars rise from zero when the tab opens. Only the height is animated:
-          // maxY stays fixed from the real values, so the axis does not jump while they grow.
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0, end: 1),
-            duration: Motion.of(context, Motion.slow),
-            curve: Motion.curve,
-            builder: (context, grow, _) => BarChart(
-              duration: Duration.zero, // 2026-12-19: we animate it ourselves, so fl_chart must not add its own
-              BarChartData(
-                maxY: (top < 4 ? 4 : top + 1).toDouble(),
-                gridData: const FlGridData(show: false),
-                borderData: FlBorderData(show: false),
-                titlesData: _titles(),
-                barGroups: [
-                  for (var i = 0; i < 7; i++)
-                    BarChartGroupData(x: i, barRods: [
-                      BarChartRodData(
-                          toY: counts[i] * grow, // 2026-12-19: was counts[i].toDouble()
-                          color: AppColors.blue,
-                          width: 18,
-                          borderRadius: BorderRadius.circular(6)),
-                    ]),
-                ],
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Pomodoros, last 7 days', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+            const SizedBox(height: 12),
+            Expanded(
+              child: _LineGraph(
+                values: counts,
+                maxY: top < 4 ? 4 : top + 1,
+                color: AppColors.blue,
+                label: (y) => '${y.round()} ${y.round() == 1 ? 'Pomodoro' : 'Pomodoros'}',
               ),
             ),
-          ),
+          ]),
         ),
         const SizedBox(height: 12),
         // 2026-12-19: new card. What you did in routines: finished routines, active time, reps, and minutes per day.
@@ -116,31 +106,14 @@ class AnalyticsScreen extends StatelessWidget {
               Text('Active minutes, last 7 days',
                   style: TextStyle(color: AppColors.muted, fontSize: 12)),
               const SizedBox(height: 8),
+              // 2026-12-24: the Routines graph (violet)
               SizedBox(
                 height: 170,
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween<double>(begin: 0, end: 1),
-                  duration: Motion.of(context, Motion.slow),
-                  curve: Motion.curve,
-                  builder: (context, grow, _) => BarChart(
-                    duration: Duration.zero,
-                    BarChartData(
-                      maxY: topMin < 10 ? 10 : topMin * 1.2,
-                      gridData: const FlGridData(show: false),
-                      borderData: FlBorderData(show: false),
-                      titlesData: _titles(),
-                      barGroups: [
-                        for (var i = 0; i < 7; i++)
-                          BarChartGroupData(x: i, barRods: [
-                            BarChartRodData(
-                                toY: mins[i] * grow,
-                                color: AppColors.routine,
-                                width: 18,
-                                borderRadius: BorderRadius.circular(6)),
-                          ]),
-                      ],
-                    ),
-                  ),
+                child: _LineGraph(
+                  values: mins,
+                  maxY: topMin < 10 ? 10 : topMin * 1.2,
+                  color: AppColors.routine,
+                  label: (y) => y > 0 && y < 1 ? 'Under 1 min' : '${y.round()} min',
                 ),
               ),
             ],
@@ -149,8 +122,93 @@ class AnalyticsScreen extends StatelessWidget {
       ]),
     );
   }
+}
 
-  // 2026-12-19: the day letters under the bars, shared by both charts (was written out in the chart)
+// 2026-12-24: one animated line graph for seven days (oldest first, today last).
+// The line fades from a soft shade to the full colour, and the area under it fades out downwards.
+// It draws itself from left to right when the tab opens (this replaces the rising bars).
+class _LineGraph extends StatelessWidget {
+  const _LineGraph({
+    required this.values,
+    required this.maxY,
+    required this.color,
+    required this.label,
+  });
+  final List<double> values; // seven numbers, oldest day first
+  final double maxY;
+  final Color color; // the graph's own colour: blue for Focus, violet for Routines
+  final String Function(double) label; // the text in the pop-up when you touch a point
+
+  @override
+  Widget build(BuildContext context) {
+    // a lighter shade of the same colour for the start of the line
+    final soft = Color.lerp(color, Colors.white, 0.45)!;
+    final last = values.length - 1;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: Motion.of(context, Motion.slow),
+      curve: Motion.curve,
+      builder: (context, grow, _) => ClipRect(
+        clipper: _Reveal(grow),
+        child: LineChart(
+          duration: Duration.zero, // we animate it ourselves, so fl_chart must not add its own
+          LineChartData(
+            // a little room left and right, so the first and last dots are not cut at the edge
+            minX: -0.3,
+            maxX: last + 0.3,
+            minY: 0,
+            maxY: maxY,
+            gridData: const FlGridData(show: false),
+            borderData: FlBorderData(show: false),
+            titlesData: _titles(),
+            lineTouchData: LineTouchData(
+              touchTooltipData: LineTouchTooltipData(
+                getTooltipColor: (_) => color,
+                fitInsideHorizontally: true, // the pop-up stays inside the graph near the edges
+                fitInsideVertically: true,
+                getTooltipItems: (spots) => [
+                  for (final s in spots)
+                    LineTooltipItem(label(s.y),
+                        const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+            lineBarsData: [
+              LineChartBarData(
+                spots: [for (var i = 0; i <= last; i++) FlSpot(i.toDouble(), values[i])],
+                isCurved: true,
+                curveSmoothness: 0.25,
+                preventCurveOverShooting: true, // the curve never dips below zero
+                barWidth: 3.5,
+                isStrokeCapRound: true,
+                gradient: LinearGradient(colors: [soft, color]),
+                // small hollow dots, and today's dot (the last one) is bigger and filled
+                dotData: FlDotData(
+                  show: true,
+                  getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+                    radius: index == last ? 6 : 4,
+                    color: index == last ? color : AppColors.surface,
+                    strokeWidth: 2.5,
+                    strokeColor: color,
+                  ),
+                ),
+                belowBarData: BarAreaData(
+                  show: true,
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [color.withAlpha(90), color.withAlpha(0)],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // the day letters under the graph (today's letter is bold)
   FlTitlesData _titles() => FlTitlesData(
         topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
@@ -158,17 +216,37 @@ class AnalyticsScreen extends StatelessWidget {
         bottomTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
-            reservedSize: 32, // 2026-12-22: was the default 22, which cut the day letters in half
+            reservedSize: 32, // 2026-12-22: room for the letters, so they are not cut in half
+            interval: 1,
             getTitlesWidget: (v, _) {
-              final d = DateTime.now().subtract(Duration(days: 6 - v.toInt()));
+              // only the seven whole numbers get a letter (not the spare room at the edges)
+              if (v != v.roundToDouble() || v < 0 || v > values.length - 1) {
+                return const SizedBox.shrink();
+              }
+              final d = DateTime.now().subtract(Duration(days: values.length - 1 - v.toInt()));
+              final today = v.toInt() == values.length - 1;
               return Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text('MTWTFSS'[d.weekday - 1],
-                      style: TextStyle(color: AppColors.muted)));
+                      style: TextStyle(
+                          color: today ? AppColors.text : AppColors.muted,
+                          fontWeight: today ? FontWeight.w700 : FontWeight.w400)));
             },
           ),
         ),
       );
+}
+
+// 2026-12-24: shows only the left part of the graph, growing to the right (so the line "draws itself").
+// It reaches a little past the edges at the end, so the dots and the pop-up are never cut.
+class _Reveal extends CustomClipper<Rect> {
+  _Reveal(this.t);
+  final double t; // 0 = nothing shown yet, 1 = all of it
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(
+      -16, -16, t >= 1 ? size.width + 16 : size.width * t, size.height + 16);
+  @override
+  bool shouldReclip(_Reveal old) => old.t != t;
 }
 
 // 2026-12-19: a small violet pill with a number or a time in it

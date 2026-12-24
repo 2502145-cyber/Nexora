@@ -1,9 +1,12 @@
 // 2026-12-19: new file. The Plan tab: your routines, plus presets to start from.
 // 2026-12-20: each routine card shows its reminder (time and days) when it has one.
+// 2026-12-24: hold a routine and drag it up or down to reorder (same lift as the To Do tasks).
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart'; // 2026-12-24: the small vibration when a drag starts
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/motion.dart'; // 2026-12-24
 import '../../models/routine.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/routine_provider.dart';
@@ -42,6 +45,25 @@ class PlanScreen extends StatelessWidget {
       ));
   }
 
+  // 2026-12-24: how a routine looks while it is dragged: it lifts a little and gets a soft shadow
+  Widget _lift(Widget child, int index, Animation<double> animation) => AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (context, c) {
+          final k = Motion.reduced(context) ? 0.0 : Curves.easeOut.transform(animation.value);
+          return Transform.scale(
+            scale: 1 + 0.03 * k,
+            child: Material(
+              color: Colors.transparent,
+              elevation: 8 * k,
+              shadowColor: Colors.black38,
+              borderRadius: BorderRadius.circular(22),
+              child: c,
+            ),
+          );
+        },
+      );
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -68,40 +90,71 @@ class PlanScreen extends StatelessWidget {
         icon: const Icon(Icons.add_rounded),
         label: const Text('New routine'),
       ),
+      // 2026-12-24: slivers instead of a ListView, so a dragged routine can scroll the page near the edges
       body: SafeArea(
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 96), children: [
-          Text('Plan', style: heading),
-          const SizedBox(height: 16),
-          Text('Start from a preset',
-              style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final p in RoutinePreset.all)
-              _PresetChip(preset: p, onTap: () => _open(context, routine: p.toRoutine())),
-          ]),
-          const SizedBox(height: 20),
-          if (list.isEmpty)
-            EmptyState(
-              icon: Icons.layers_rounded,
-              color: AppColors.routine,
-              tint: AppColors.routineTint,
-              title: 'No routines yet',
-              message: 'Pick a preset above or tap New routine.',
+        child: CustomScrollView(slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                Text('Plan', style: heading),
+                const SizedBox(height: 16),
+                Text('Start from a preset',
+                    style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final p in RoutinePreset.all)
+                    _PresetChip(preset: p, onTap: () => _open(context, routine: p.toRoutine())),
+                ]),
+                const SizedBox(height: 20),
+                if (list.isEmpty)
+                  EmptyState(
+                    icon: Icons.layers_rounded,
+                    color: AppColors.routine,
+                    tint: AppColors.routineTint,
+                    title: 'No routines yet',
+                    message: 'Pick a preset above or tap New routine.',
+                  ),
+              ]),
             ),
-          for (final r in list)
-            _RoutineCard(
-              key: ValueKey(r.id),
-              routine: r,
-              onOpen: () => _open(context, routine: r, isNew: false),
-              onStart: () => _start(context, r),
-              onDelete: () => _delete(context, r, routines),
+          ),
+          // hold a card, then drag it up or down. The others slide out of the way.
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            sliver: SliverReorderableList(
+              itemCount: list.length,
+              itemBuilder: (context, i) {
+                final r = list[i];
+                return ReorderableDelayedDragStartListener(
+                  key: ValueKey('drag-${r.id}'),
+                  index: i,
+                  child: _RoutineCard(
+                    key: ValueKey(r.id),
+                    routine: r,
+                    onOpen: () => _open(context, routine: r, isNew: false),
+                    onStart: () => _start(context, r),
+                    onDelete: () => _delete(context, r, routines),
+                  ),
+                );
+              },
+              proxyDecorator: _lift,
+              onReorderStart: (_) => HapticFeedback.selectionClick(),
+              onReorder: (oldI, newI) {
+                if (newI > oldI) newI -= 1; // Flutter counts the new place before the card was lifted out
+                routines.reorder(oldI, newI);
+              },
             ),
-          if (list.isNotEmpty)
-            Padding(
-                padding: EdgeInsets.only(top: 4),
-                child: Center(
-                    child: Text('Swipe a routine left to delete it',
-                        style: TextStyle(color: AppColors.muted, fontSize: 12)))),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+            sliver: SliverToBoxAdapter(
+              child: list.isEmpty
+                  ? const SizedBox.shrink()
+                  : Center(
+                      child: Text('Swipe left to delete · hold and drag to reorder',
+                          style: TextStyle(color: AppColors.muted, fontSize: 12))),
+            ),
+          ),
         ]),
       ),
     );
