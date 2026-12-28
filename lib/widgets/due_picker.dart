@@ -1,5 +1,6 @@
 // 2026-12-20: new file. Chips for choosing a deadline: Today, Tomorrow, Pick date, Add time.
 // It holds no state of its own. The screen keeps due/hasTime and gets every change through onChanged.
+// 2026-12-28: when you are viewing another day, "Tomorrow" becomes "Next day" (the day after that one).
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../core/utils/due_format.dart';
@@ -11,10 +12,12 @@ class DuePicker extends StatelessWidget {
     required this.due,
     required this.hasTime,
     required this.onChanged,
+    this.viewing,
   });
   final DateTime? due; // null = no deadline
   final bool hasTime; // false = only the day matters
   final void Function(DateTime? due, bool hasTime) onChanged;
+  final DateTime? viewing; // 2026-12-28: the day picked in the week strip (null = none)
 
   // The chosen day with the current time of day (or midnight if no time is set)
   DateTime _combine(DateTime day) => hasTime && due != null
@@ -64,14 +67,18 @@ class DuePicker extends StatelessWidget {
     final now = DateTime.now();
     final d = due;
     final isToday = d != null && daysBetween(now, d) == 0;
-    final isTomorrow = d != null && daysBetween(now, d) == 1;
+    // 2026-12-28: "tomorrow" is counted from the day you are viewing
+    final base = viewing ?? now;
+    final next = DateTime(base.year, base.month, base.day + 1);
+    final ahead = viewing != null && !sameDay(viewing!, now);
+    final isTomorrow = d != null && sameDay(d, next);
     final isOther = d != null && !isToday && !isTomorrow;
     return Wrap(spacing: 8, runSpacing: 8, children: [
       _Chip(label: 'Today', selected: isToday, onTap: () => _day(now)),
       _Chip(
-          label: 'Tomorrow',
+          label: ahead ? 'Next day' : 'Tomorrow',
           selected: isTomorrow,
-          onTap: () => _day(DateTime(now.year, now.month, now.day + 1))),
+          onTap: () => _day(next)),
       _Chip(
           label: isOther ? dayLabel(d) : 'Pick date',
           icon: Icons.calendar_today_rounded,

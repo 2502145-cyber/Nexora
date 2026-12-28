@@ -1,3 +1,4 @@
+import 'dart:async'; // 2026-12-28
 import 'dart:math' as math; // 2026-12-19
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'; // 2026-12-14: for the small vibration when a task is ticked
@@ -14,13 +15,14 @@ import '../../providers/task_provider.dart';
 import '../../widgets/draw_check.dart'; // 2026-12-19
 import '../../widgets/due_picker.dart'; // 2026-12-20
 import '../../widgets/empty_state.dart'; // 2026-12-14
+import '../../widgets/glide.dart'; // 2026-12-28
 import '../../widgets/number_stepper.dart'; // 2026-12-23
 import '../../widgets/odometer.dart'; // 2026-12-19
 import '../../widgets/week_strip.dart'; // 2026-12-20
 
 // 2026-12-20: now a StatefulWidget, because it remembers which day is picked in the week strip
 // 2026-12-23: tap a task to edit it, hold and drag to reorder, one sheet for add and edit.
-// 2026-12-28: headings open and close, ticked tasks sink, "Clear for today" screen.
+// 2026-12-28: headings open and close, ticked tasks slide down, "Clear for today" screen.
 class TodoScreen extends StatefulWidget {
   const TodoScreen({super.key});
 
@@ -42,11 +44,40 @@ class _TodoScreenState extends State<TodoScreen> {
   // 2026-12-28: which headings you opened (false) or closed (true). Static, so it survives switching tabs.
   static final Map<String, bool> _closed = {};
 
+  // 2026-12-28: a just-ticked task stays put for a moment, so you see the tick before it moves
+  final _glide = GlideMemory();
+  final Map<String, bool> _holding = {}; // task id -> done or not before the tap
+  final Map<String, Timer> _waits = {};
+
+  bool _sortsAsDone(Task t) => _holding[t.id] ?? t.done;
+
   // 2026-12-28: open tasks first, ticked ones at the bottom. Each half keeps your own order.
-  static List<Task> _openFirst(List<Task> tasks) => [
-        ...tasks.where((t) => !t.done),
-        ...tasks.where((t) => t.done),
+  List<Task> _openFirst(List<Task> tasks) => [
+        ...tasks.where((t) => !_sortsAsDone(t)),
+        ...tasks.where(_sortsAsDone),
       ];
+
+  void _check(Task t, TaskProvider tasks) {
+    if (!t.done) HapticFeedback.lightImpact(); // only when ticking, not un-ticking
+    _holding.putIfAbsent(t.id, () => t.done);
+    // ticking a task of today lets the Today heading close by itself again
+    if (t.due != null && sameDay(t.due!, DateTime.now())) _closed.remove('Today');
+    tasks.toggle(t);
+    _waits[t.id]?.cancel();
+    _waits[t.id] = Timer(const Duration(milliseconds: 450), () {
+      if (!mounted) return;
+      _glide.capture(); // remember where the cards are, then let them move
+      setState(() => _holding.remove(t.id));
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final w in _waits.values) {
+      w.cancel();
+    }
+    super.dispose();
+  }
 
   // 2026-12-23: one sheet for both adding a task and editing one (tap a task to edit it)
   void _add() => _sheet();
@@ -55,9 +86,10 @@ class _TodoScreenState extends State<TodoScreen> {
     final c = TextEditingController(text: edit?.title ?? '');
     c.selection = TextSelection.collapsed(offset: c.text.length); // cursor at the end
     int target = edit?.target ?? 0;
-    DateTime? due = edit?.due; // 2026-12-20
-    bool hasTime = edit?.hasTime ?? false; // 2026-12-20
     final canDue = context.read<AuthProvider>().canUseDeadlines; // 2026-12-20
+    final viewing = _selected; // 2026-12-28: a new task starts on the day you are viewing
+    DateTime? due = edit != null ? edit.due : (canDue ? viewing : null);
+    bool hasTime = edit?.hasTime ?? false; // 2026-12-20
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -75,6 +107,16 @@ class _TodoScreenState extends State<TodoScreen> {
                 hasTime: hasTime);
           } else if (text.isNotEmpty) {
             tasks.add(text, target: target, due: due, hasTime: hasTime);
+            // 2026-12-28: say where it went if it is not on the day you are looking at
+            final day = due;
+            if (viewing != null && (day == null || !sameDay(day, viewing))) {
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(
+                    content: Text(day == null
+                        ? 'Added without a date'
+                        : 'Added to ${dayLabel(day)}')));
+            }
           }
           Navigator.pop(ctx);
         }
@@ -103,6 +145,7 @@ class _TodoScreenState extends State<TodoScreen> {
                   DuePicker(
                       due: due,
                       hasTime: hasTime,
+                      viewing: viewing, // 2026-12-28
                       onChanged: (d, h) => setS(() {
                             due = d;
                             hasTime = h;
@@ -163,6 +206,7 @@ class _TodoScreenState extends State<TodoScreen> {
                 DuePicker(
                     due: due,
                     hasTime: hasTime,
+                    viewing: _selected, // 2026-12-28
                     onChanged: (d, h) => setS(() {
                           due = d;
                           hasTime = h;
@@ -245,7 +289,7 @@ class _TodoScreenState extends State<TodoScreen> {
       if (d == null) {
         noDate.add(t);
       } else if (d.isBefore(today)) {
-        (t.done ? doneEarlier : carried).add(t);
+        (_sortsAsDone(t) ? doneEarlier : carried).add(t);
       } else if (d.isAfter(today)) {
         future.add(t);
       } else {
@@ -327,22 +371,31 @@ class _TodoScreenState extends State<TodoScreen> {
     // 2026-12-28: "Clear for today" looks at today's tasks. With none due today, it works as before.
     final dueToday = list.where((t) => t.due != null && sameDay(t.due!, today)).toList();
     final clear = dueToday.isEmpty ? allDone : dueToday.every((t) => t.done);
+    // wait until the last ticked card has had its moment
+    final settling = dueToday.isEmpty
+        ? _holding.isNotEmpty
+        : dueToday.any((t) => _holding.containsKey(t.id));
+    // the screen shows on the full list, and when today is picked in the week strip
+    final showClear = clear &&
+        !settling &&
+        (!filtered || (sameDay(_selected!, today) && dueToday.isNotEmpty));
 
     // 2026-12-23: one task card (used by both the plain and the draggable lists)
-    Widget tile(Task t) => _TaskTile(
+    Widget tile(Task t) => Glide(
           key: ValueKey(t.id), // 2026-12-19: keeps each card's own state when a neighbour is deleted
-          task: t,
-          isActive: pomo.activeTaskId == t.id,
-          carried: !t.done && t.due != null && dateOnly(t.due!).isBefore(today),
-          onCheck: () {
-            if (!t.done) HapticFeedback.lightImpact(); // only when ticking, not un-ticking
-            tasks.toggle(t);
-          },
-          // 2026-11-22: marks the task for the timer, does not start it
-          onSelect: () => pomo.toggleActive(t.id),
-          onDelete: () => _delete(t, tasks),
-          onReschedule: canDue ? () => _reschedule(t) : null, // 2026-12-20
-          onEdit: () => _sheet(edit: t), // 2026-12-23: tap the card to edit it
+          id: t.id, // 2026-12-28: so the card can slide when it moves
+          memory: _glide,
+          child: _TaskTile(
+            task: t,
+            isActive: pomo.activeTaskId == t.id,
+            carried: !t.done && t.due != null && dateOnly(t.due!).isBefore(today),
+            onCheck: () => _check(t, tasks),
+            // 2026-11-22: marks the task for the timer, does not start it
+            onSelect: () => pomo.toggleActive(t.id),
+            onDelete: () => _delete(t, tasks),
+            onReschedule: canDue ? () => _reschedule(t) : null, // 2026-12-20
+            onEdit: () => _sheet(edit: t), // 2026-12-23: tap the card to edit it
+          ),
         );
 
     const sidePad = EdgeInsets.symmetric(horizontal: 20);
@@ -373,7 +426,7 @@ class _TodoScreenState extends State<TodoScreen> {
             AnimatedSize(
               duration: Motion.of(context),
               curve: Motion.curve,
-              child: hasDates
+              child: hasDates || filtered // 2026-12-28: stays while a day is picked
                   ? Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Column(children: [
@@ -407,7 +460,7 @@ class _TodoScreenState extends State<TodoScreen> {
               curve: Motion.curve,
               child: AnimatedSwitcher(
                 duration: Motion.of(context),
-                child: clear && !filtered
+                child: showClear
                     ? EmptyState(
                         key: const ValueKey('free'),
                         icon: Icons.check_rounded,
@@ -450,7 +503,7 @@ class _TodoScreenState extends State<TodoScreen> {
       var closed = false;
       if (s.label != null) {
         final name = s.label!;
-        closed = _closed[name] ?? (name == 'Today' && clear && !filtered);
+        closed = _closed[name] ?? (name == 'Today' && showClear);
         slivers.add(SliverPadding(
           key: ValueKey('head-$name'),
           padding: sidePad,
@@ -580,7 +633,6 @@ class _SectionHeader extends StatelessWidget {
 // remember how far it is being swiped for the bin icon animation.
 class _TaskTile extends StatefulWidget {
   const _TaskTile({
-    super.key,
     required this.task,
     required this.isActive,
     required this.carried,
