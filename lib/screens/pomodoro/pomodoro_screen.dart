@@ -28,6 +28,32 @@ class PomodoroScreen extends StatelessWidget {
     Navigator.push(context, MaterialPageRoute(builder: (_) => const RoutineRunScreen()));
   }
 
+  // 2026-12-25: Reset is a risky action, so it asks first
+  Future<void> _confirmReset(BuildContext context) async {
+    final p = context.read<PomodoroProvider>();
+    final worked = p.workedMinutes;
+    final message = !p.isFocus
+        ? 'The break will start over.'
+        : worked < 1
+            ? 'Less than a minute done, so nothing is saved.'
+            : 'The $worked min you worked stays in Progress.';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text(p.isFocus ? 'Reset this session?' : 'Reset this break?'),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reset')),
+        ],
+      ),
+    );
+    if (ok == true) p.reset();
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.watch<PomodoroProvider>();
@@ -111,6 +137,24 @@ class PomodoroScreen extends StatelessWidget {
                   const SizedBox(height: 32),
                   // 2026-12-14: flat rounded-rectangle button. Only this button starts the timer.
                   _StartButton(running: p.running, onTap: p.toggle),
+                  // 2026-12-25: Reset shows in Relaxed mode only (greyed out until a session is under way)
+                  AnimatedSize(
+                    duration: Motion.of(context),
+                    curve: Motion.curve,
+                    child: !p.relaxed
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: OutlinedButton.icon(
+                              onPressed: p.underWay ? () => _confirmReset(context) : null,
+                              style: OutlinedButton.styleFrom(
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16))),
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('Reset'),
+                            ),
+                          ),
+                  ),
                   // 2026-11-22: Skip only appears during breaks
                   // 2026-12-19: it fades and grows in and out instead of popping
                   AnimatedSize(

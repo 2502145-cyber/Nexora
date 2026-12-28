@@ -14,6 +14,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
   PomodoroProvider(this._auth, this._tasks, this._storage) {
     _data.addAll(_storage.loadHistory());
     _loadDurations();
+    relaxed = _storage.loadRelaxed(); // 2026-12-25
     _auth.addListener(_onAuthChanged);
     WidgetsBinding.instance.addObserver(this); // 2026-12-22: to know when the app goes to the background
   }
@@ -23,6 +24,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, List<PomodoroSession>> _data = {};
   int focusMin = 25, breakMin = 5, remaining = 0;
   bool isFocus = true, running = false;
+  bool relaxed = false; // 2026-12-25: Relaxed mode shows a Reset button
   Timer? _timer;
   DateTime? _endsAt; // 2026-12-22: when the running session ends (null while paused)
   String? activeTaskId; // 2026-11-21: the task the timer is working on
@@ -68,11 +70,15 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
   int get total => (isFocus ? focusMin : breakMin) * 60;
   double get progress => 1 - remaining / total;
   List<PomodoroSession> get _mine => _data[_auth.ownerKey] ?? [];
-  int get totalCount => _mine.length;
+  // 2026-12-25: a session is under way if it is running or paused part-way
+  bool get underWay => running || remaining < total;
+  int get totalCount => _mine.where((s) => s.counted).length; // 2026-12-25: reset time is not a Pomodoro
+  // 2026-12-25: all focus time, including time kept after a reset
+  int get focusSeconds => _mine.fold<int>(0, (sum, s) => sum + s.minutes * 60);
   int get todayCount => _count(DateTime.now());
 
   int _count(DateTime d) => _mine
-      .where((s) => s.at.year == d.year && s.at.month == d.month && s.at.day == d.day)
+      .where((s) => s.counted && s.at.year == d.year && s.at.month == d.month && s.at.day == d.day)
       .length;
 
   List<int> last7() =>
@@ -148,7 +154,21 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  // 2026-12-25: whole minutes of focus done in the current session
+  int get workedMinutes => isFocus ? (total - _secondsLeft()) ~/ 60 : 0;
+
+  // 2026-12-25: work done is work done. Before a session is thrown away, save the minutes already worked.
+  void _keepWorked() {
+    final minutes = workedMinutes;
+    if (minutes < 1) return;
+    (_data[_auth.ownerKey] ??= [])
+        .add(PomodoroSession(DateTime.now(), minutes, activeTaskId, false));
+    _storage.saveHistory(_data);
+  }
+
+  // 2026-12-25: restarts the current session (used by the Reset button in Relaxed mode)
   void reset() {
+    _keepWorked();
     _timer?.cancel();
     _endsAt = null; // 2026-12-22
     cancelEnd?.call();
@@ -227,10 +247,24 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     Future.delayed(const Duration(seconds: 10), () => m.hideCurrentMaterialBanner());
   }
 
+  // 2026-12-25: remembers the Settings switch
+  void setRelaxed(bool v) {
+    relaxed = v;
+    _storage.saveRelaxed(v);
+    notifyListeners();
+  }
+
   void setDurations({int? focus, int? rest}) {
+    // 2026-12-25: only restart if the length of the CURRENT session changed, and keep the time worked
+    final restarts = isFocus ? focus != null : rest != null;
+    if (restarts) _keepWorked();
     focusMin = focus ?? focusMin;
     breakMin = rest ?? breakMin;
     _storage.saveDurations(_auth.ownerKey, focusMin, breakMin); // 2026-12-10
+    if (!restarts) {
+      notifyListeners();
+      return;
+    }
     _timer?.cancel();
     _endsAt = null; // 2026-12-22
     cancelEnd?.call();

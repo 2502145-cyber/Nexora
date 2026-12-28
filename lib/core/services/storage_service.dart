@@ -22,6 +22,7 @@ class StorageService {
   static const _remindLeadKey = 'remindLead'; // 2026-12-20
   static const _remindAskedKey = 'remindAsked'; // 2026-12-20
   static const _themeKey = 'themeMode'; // 2026-12-20
+  static const _relaxedKey = 'relaxedMode'; // 2026-12-25
 
   static Future<StorageService> create() async =>
       StorageService(await SharedPreferences.getInstance());
@@ -73,7 +74,13 @@ class StorageService {
 
   Future<void> saveRoutineLog(Map<String, List<RoutineEntry>> data) =>
       _saveLists(_routineLogKey, data, (e) => e.toJson());
-        // ---------- 2026-12-20: appearance ('system', 'light' or 'dark') ----------
+
+  // ---------- 2026-12-25: timer mode (false = Focus, true = Relaxed) ----------
+
+  bool loadRelaxed() => _prefs.getBool(_relaxedKey) ?? false;
+  Future<void> saveRelaxed(bool v) => _prefs.setBool(_relaxedKey, v);
+
+  // ---------- 2026-12-20: appearance ('system', 'light' or 'dark') ----------
 
   String? loadThemeMode() => _prefs.getString(_themeKey);
   Future<void> saveThemeMode(String mode) => _prefs.setString(_themeKey, mode);

@@ -1,6 +1,7 @@
 // 2026-12-24: both charts are now animated line graphs with a colour gradient
 // (blue for Focus, violet for Routines). The line draws itself from left to right.
 // Touch a point to see its value.
+// 2026-12-25: the Focus graph now blends blue into green, and total focus time is shown.
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -48,8 +49,11 @@ class AnalyticsScreen extends StatelessWidget {
             value: p.totalCount,
             suffix: ' Pomodoros completed in total',
             style: TextStyle(color: AppColors.muted)),
+        // 2026-12-25: includes time kept after a reset
+        Text('${durationText(p.focusSeconds)} focused in total',
+            style: TextStyle(color: AppColors.muted)),
         const SizedBox(height: 16),
-        // 2026-12-24: the Focus graph (blue)
+        // 2026-12-24: the Focus graph (2026-12-25: blue to green)
         Container(
           height: 270,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -62,6 +66,7 @@ class AnalyticsScreen extends StatelessWidget {
                 values: counts,
                 maxY: top < 4 ? 4 : top + 1,
                 color: AppColors.blue,
+                endColor: AppColors.done, // 2026-12-25
                 label: (y) => '${y.round()} ${y.round() == 1 ? 'Pomodoro' : 'Pomodoros'}',
               ),
             ),
@@ -133,16 +138,20 @@ class _LineGraph extends StatelessWidget {
     required this.maxY,
     required this.color,
     required this.label,
+    this.endColor, // 2026-12-25
   });
   final List<double> values; // seven numbers, oldest day first
   final double maxY;
   final Color color; // the graph's own colour: blue for Focus, violet for Routines
+  final Color? endColor; // 2026-12-25: if set, the graph blends from color (left) to this (right)
   final String Function(double) label; // the text in the pop-up when you touch a point
 
   @override
   Widget build(BuildContext context) {
     // a lighter shade of the same colour for the start of the line
-    final soft = Color.lerp(color, Colors.white, 0.45)!;
+    // 2026-12-25: with an end colour the line runs color -> endColor, without one soft -> color
+    final from = endColor == null ? Color.lerp(color, Colors.white, 0.45)! : color;
+    final to = endColor ?? color;
     final last = values.length - 1;
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0, end: 1),
@@ -181,23 +190,27 @@ class _LineGraph extends StatelessWidget {
                 preventCurveOverShooting: true, // the curve never dips below zero
                 barWidth: 3.5,
                 isStrokeCapRound: true,
-                gradient: LinearGradient(colors: [soft, color]),
+                gradient: LinearGradient(colors: [from, to]),
                 // small hollow dots, and today's dot (the last one) is bigger and filled
                 dotData: FlDotData(
                   show: true,
-                  getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
-                    radius: index == last ? 6 : 4,
-                    color: index == last ? color : AppColors.surface,
-                    strokeWidth: 2.5,
-                    strokeColor: color,
-                  ),
+                  getDotPainter: (spot, percent, bar, index) {
+                    // 2026-12-25: each dot takes the line's colour at that day
+                    final dot = endColor == null ? color : Color.lerp(color, endColor, index / last)!;
+                    return FlDotCirclePainter(
+                      radius: index == last ? 6 : 4,
+                      color: index == last ? dot : AppColors.surface,
+                      strokeWidth: 2.5,
+                      strokeColor: dot,
+                    );
+                  },
                 ),
                 belowBarData: BarAreaData(
                   show: true,
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [color.withAlpha(90), color.withAlpha(0)],
+                    colors: [to.withAlpha(90), color.withAlpha(0)], // 2026-12-25
                   ),
                 ),
               ),

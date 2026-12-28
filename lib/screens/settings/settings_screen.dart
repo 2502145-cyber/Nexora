@@ -33,6 +33,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   // 2026-11-21: new popup asking before a running Pomodoro gets reset
+  // 2026-12-25: also asks when paused, and says the worked time is kept
   Future<bool> _confirmReset() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -42,7 +43,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: const Text('Change timer length?'),
-        content: const Text('A Pomodoro is running. Changing the length will reset it.'),
+        content: const Text(
+            'This session will start over. Focus minutes already worked stay in Progress.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
@@ -64,7 +66,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       });
       return;
     }
-    if (p.running && !await _confirmReset()) {
+    // 2026-12-25: only ask if the current session would restart
+    final restarts = p.isFocus ? focus != null : rest != null;
+    if (restarts && p.underWay && !await _confirmReset()) {
       if (mounted) {
         setState(() {
           _focus = null;
@@ -160,6 +164,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 divisions: 29,
                 onChanged: (v) => setState(() => _rest = v), // 2026-11-21
                 onChangeEnd: (v) => _commit(p, rest: v.round())), // 2026-11-21
+          ]),
+        ),
+        const SizedBox(height: 12),
+        // 2026-12-25: Focus mode (off) or Relaxed mode (on)
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: cardBox(),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Relaxed mode', style: TextStyle(fontWeight: FontWeight.w600)),
+                Text(p.relaxed ? 'Reset button on the Focus tab' : 'Focus mode: Start and Pause only',
+                    style: TextStyle(color: AppColors.muted, fontSize: 12)),
+              ]),
+            ),
+            Switch(value: p.relaxed, onChanged: p.setRelaxed),
           ]),
         ),
         const SizedBox(height: 12),
