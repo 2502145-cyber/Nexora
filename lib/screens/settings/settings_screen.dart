@@ -1,5 +1,6 @@
 // 2026-12-20: Appearance card (System/Light/Dark) and the Reminders card (deadlines and routines).
 // 2026-12-22: the two test buttons now tell you what happened, and why if it failed.
+// 2026-12-28: accounts get a "Change password" row above Log out.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
@@ -10,6 +11,7 @@ import '../../providers/pomodoro_provider.dart';
 import '../../providers/reminder_provider.dart'; // 2026-12-20
 import '../../providers/theme_provider.dart'; // 2026-12-20
 import '../auth/auth_screen.dart';
+import 'change_password_screen.dart'; // 2026-12-28
 
 // 2026-11-21: changed from StatelessWidget to StatefulWidget so sliders can hold a pending value
 class SettingsScreen extends StatefulWidget {
@@ -263,6 +265,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ]),
         ),
         const SizedBox(height: 12),
+        // 2026-12-28: change password (a Guest has no password, so the row is not shown)
+        if (!auth.isGuest) ...[
+          Container(
+            decoration: cardBox(),
+            child: ListTile(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+              leading: const Icon(Icons.key_rounded),
+              title: const Text('Change password'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => const ChangePasswordScreen())),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Container(
           decoration: cardBox(),
           child: ListTile(

@@ -61,6 +61,31 @@ class AuthProvider extends ChangeNotifier {
     return 'Wrong username or password';
   }
 
+  // 2026-12-28: needs the current password. Returns an error message, or null on success.
+  Future<String?> changePassword(String oldPassword, String newPassword) async {
+    final user = current;
+    final index = _users.indexWhere((u) => u.username == user.username);
+    if (isGuest || index == -1) return 'Log in to change your password';
+    final oldHash = await PasswordHasher.hash(oldPassword, user.salt, user.iterations);
+    if (oldHash != user.hash) return 'Current password is wrong';
+    if (oldPassword == newPassword) return 'Choose a different new password';
+    final salt = PasswordHasher.newSalt(); // a new salt every time
+    final updated = AppUser(
+      username: user.username,
+      fullName: user.fullName,
+      role: user.role,
+      salt: salt,
+      hash: await PasswordHasher.hash(newPassword, salt, PasswordHasher.iterations),
+      iterations: PasswordHasher.iterations,
+    );
+    _users[index] = updated;
+    current = updated;
+    // no notifyListeners(): it is the same account, and telling the app "the account changed"
+    // would reset a running timer or routine
+    await _storage.saveUsers(_users);
+    return null;
+  }
+
   Future<void> logout() => _setCurrent(AppUser.guest);
 
   // 2026-12-10: one place that switches account and remembers it

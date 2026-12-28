@@ -14,13 +14,13 @@ import '../../providers/task_provider.dart';
 import '../../widgets/draw_check.dart'; // 2026-12-19
 import '../../widgets/due_picker.dart'; // 2026-12-20
 import '../../widgets/empty_state.dart'; // 2026-12-14
-import '../../widgets/free_banner.dart';
 import '../../widgets/number_stepper.dart'; // 2026-12-23
 import '../../widgets/odometer.dart'; // 2026-12-19
 import '../../widgets/week_strip.dart'; // 2026-12-20
 
 // 2026-12-20: now a StatefulWidget, because it remembers which day is picked in the week strip
 // 2026-12-23: tap a task to edit it, hold and drag to reorder, one sheet for add and edit.
+// 2026-12-28: headings open and close, ticked tasks sink, "Clear for today" screen.
 class TodoScreen extends StatefulWidget {
   const TodoScreen({super.key});
 
@@ -39,6 +39,14 @@ class _Section {
 
 class _TodoScreenState extends State<TodoScreen> {
   DateTime? _selected; // 2026-12-20: the day filtered by the week strip (null = show all)
+  // 2026-12-28: which headings you opened (false) or closed (true). Static, so it survives switching tabs.
+  static final Map<String, bool> _closed = {};
+
+  // 2026-12-28: open tasks first, ticked ones at the bottom. Each half keeps your own order.
+  static List<Task> _openFirst(List<Task> tasks) => [
+        ...tasks.where((t) => !t.done),
+        ...tasks.where((t) => t.done),
+      ];
 
   // 2026-12-23: one sheet for both adding a task and editing one (tap a task to edit it)
   void _add() => _sheet();
@@ -222,7 +230,7 @@ class _TodoScreenState extends State<TodoScreen> {
     if (_selected != null) {
       final day = _selected!;
       final only = [for (final t in list) if (t.due != null && sameDay(t.due!, day)) t];
-      return [_Section(null, only, reorder: true)];
+      return [_Section(dayLabel(day), only, reorder: true)]; // 2026-12-28: has a heading to close
     }
     // nobody has a deadline yet (or a Guest): the plain list, as before
     if (!hasDates) return [_Section(null, List.of(list), reorder: true)];
@@ -310,8 +318,15 @@ class _TodoScreenState extends State<TodoScreen> {
                 sameDay(t.due!, DateTime(now.year, now.month, now.day + i)))
             .length
     ];
-    final sections = _sections(list, today);
     final filtered = _selected != null;
+    // 2026-12-28: every group shows ticked tasks at the bottom
+    final sections = [
+      for (final s in _sections(list, today))
+        _Section(s.label, _openFirst(s.tasks), carried: s.carried, reorder: s.reorder),
+    ];
+    // 2026-12-28: "Clear for today" looks at today's tasks. With none due today, it works as before.
+    final dueToday = list.where((t) => t.due != null && sameDay(t.due!, today)).toList();
+    final clear = dueToday.isEmpty ? allDone : dueToday.every((t) => t.done);
 
     // 2026-12-23: one task card (used by both the plain and the draggable lists)
     Widget tile(Task t) => _TaskTile(
@@ -386,14 +401,20 @@ class _TodoScreenState extends State<TodoScreen> {
                     )
                   : const SizedBox(width: double.infinity),
             ),
-            // 2026-12-19: the "You're free" banner grows and fades in (its tick then draws itself)
+            // 2026-12-28: the "Clear for today" screen grows and fades in (it replaces the small banner)
             AnimatedSize(
               duration: Motion.of(context),
               curve: Motion.curve,
               child: AnimatedSwitcher(
                 duration: Motion.of(context),
-                child: allDone && !filtered
-                    ? const FreeBanner(key: ValueKey('free'))
+                child: clear && !filtered
+                    ? EmptyState(
+                        key: const ValueKey('free'),
+                        icon: Icons.check_rounded,
+                        title: 'Clear for today',
+                        message: left == 0
+                            ? 'Everything for today is done.'
+                            : 'Today is done. $left other ${left == 1 ? 'task' : 'tasks'} can wait.')
                     : const SizedBox(key: ValueKey('busy'), width: double.infinity),
               ),
             ),
@@ -425,12 +446,20 @@ class _TodoScreenState extends State<TodoScreen> {
 
     for (final s in sections) {
       if (s.tasks.isEmpty) continue;
+      // 2026-12-28: a heading can be closed. "Today" closes by itself once it is clear.
+      var closed = false;
       if (s.label != null) {
+        final name = s.label!;
+        closed = _closed[name] ?? (name == 'Today' && clear && !filtered);
         slivers.add(SliverPadding(
+          key: ValueKey('head-$name'),
           padding: sidePad,
           sliver: SliverToBoxAdapter(
             child: _SectionHeader(
-              label: s.label!,
+              label: name,
+              count: s.tasks.length,
+              closed: closed,
+              onToggle: () => setState(() => _closed[name] = !closed),
               actionLabel: s.carried ? 'Move to today' : null,
               onAction: s.carried
                   ? () => tasks.moveToToday(s.tasks.where((t) => !t.done).toList())
@@ -439,9 +468,11 @@ class _TodoScreenState extends State<TodoScreen> {
           ),
         ));
       }
+      if (closed) continue; // 2026-12-28: hidden until you open it again
       if (s.reorder) {
         // 2026-12-23: hold a card, then drag it up or down. The others slide out of the way.
         slivers.add(SliverPadding(
+          key: ValueKey('list-${s.label}'), // 2026-12-28: keeps each list with its own heading
           padding: sidePad,
           sliver: SliverReorderableList(
             itemCount: s.tasks.length,
@@ -460,6 +491,7 @@ class _TodoScreenState extends State<TodoScreen> {
         ));
       } else {
         slivers.add(SliverPadding(
+          key: ValueKey('list-${s.label}'),
           padding: sidePad,
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
@@ -492,9 +524,20 @@ class _TodoScreenState extends State<TodoScreen> {
 }
 
 // 2026-12-20: a small heading above a group of tasks, with an optional text button on the right
+// 2026-12-28: tap it (or its arrow) to show or hide the tasks under it
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.label, this.actionLabel, this.onAction});
+  const _SectionHeader({
+    required this.label,
+    required this.count,
+    required this.closed,
+    required this.onToggle,
+    this.actionLabel,
+    this.onAction,
+  });
   final String label;
+  final int count;
+  final bool closed;
+  final VoidCallback onToggle;
   final String? actionLabel;
   final VoidCallback? onAction;
 
@@ -504,10 +547,29 @@ class _SectionHeader extends StatelessWidget {
         child: SizedBox(
           height: 40,
           child: Row(children: [
-            Text(label,
-                style: TextStyle(
-                    color: AppColors.muted, fontWeight: FontWeight.w600, fontSize: 13)),
-            const Spacer(),
+            Expanded(
+              child: InkWell(
+                onTap: onToggle,
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  height: 40,
+                  child: Row(children: [
+                    // the arrow points down when open, right when closed
+                    AnimatedRotation(
+                      turns: closed ? -0.25 : 0,
+                      duration: Motion.of(context),
+                      curve: Motion.curve,
+                      child: Icon(Icons.keyboard_arrow_down_rounded,
+                          size: 22, color: AppColors.muted),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(closed ? '$label · $count' : label,
+                        style: TextStyle(
+                            color: AppColors.muted, fontWeight: FontWeight.w600, fontSize: 13)),
+                  ]),
+                ),
+              ),
+            ),
             if (actionLabel != null) TextButton(onPressed: onAction, child: Text(actionLabel!)),
           ]),
         ),
