@@ -12,6 +12,7 @@ import '../plan/plan_screen.dart'; // 2026-12-19
 import '../pomodoro/pomodoro_screen.dart';
 import '../settings/settings_screen.dart';
 import '../todo/todo_screen.dart';
+import '../dayplan/day_plan_pull.dart'; // 2026-12-28
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -91,8 +92,8 @@ class _MainShellState extends State<MainShell> {
             onPageChanged: (i) => setState(() => _index = i),
             // 2026-12-19: Plan is the third tab. The order here must match the destinations below.
             children: const [
-              PomodoroScreen(),
-              TodoScreen(),
+              PomodoroScreen(), // 2026-12-29: Day Plan opens from To Do only
+              DayPlanPull(followsPicker: true, child: TodoScreen()), // 2026-12-29
               PlanScreen(),
               AnalyticsScreen(),
               SettingsScreen(),

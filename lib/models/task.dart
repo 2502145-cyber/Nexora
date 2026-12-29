@@ -9,6 +9,7 @@ class Task {
     DateTime? createdAt,
     this.due, // 2026-12-19: the deadline (null = no deadline)
     this.hasTime = false, // 2026-12-19: false = only the day matters
+    this.start, // 2026-12-28: when you plan to work on it (Day Plan)
   }) : createdAt = createdAt ?? DateTime.now();
 
   final String id;
@@ -19,6 +20,7 @@ class Task {
   final DateTime createdAt;
   DateTime? due; // 2026-12-19: the day, and the time too if hasTime is true (otherwise it is midnight)
   bool hasTime; // 2026-12-19
+  DateTime? start; // 2026-12-28: planned start in Day Plan. Moving it never changes the deadline.
 
   // 2026-12-10: convert to and from JSON for saving
   Map<String, dynamic> toJson() => {
@@ -30,6 +32,7 @@ class Task {
         'createdAt': createdAt.toIso8601String(),
         'due': due?.toIso8601String(), // 2026-12-19
         'hasTime': hasTime, // 2026-12-19
+        'start': start?.toIso8601String(), // 2026-12-28
       };
 
   factory Task.fromJson(Map<String, dynamic> j) => Task(
@@ -42,5 +45,6 @@ class Task {
         // 2026-12-19: tasks saved before deadlines existed have no 'due', so they load with no deadline
         due: j['due'] == null ? null : DateTime.parse(j['due'] as String),
         hasTime: (j['hasTime'] as bool?) ?? false,
+        start: j['start'] == null ? null : DateTime.parse(j['start'] as String), // 2026-12-28
       );
 }

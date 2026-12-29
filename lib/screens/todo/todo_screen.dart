@@ -16,13 +16,16 @@ import '../../widgets/draw_check.dart'; // 2026-12-19
 import '../../widgets/due_picker.dart'; // 2026-12-20
 import '../../widgets/empty_state.dart'; // 2026-12-14
 import '../../widgets/glide.dart'; // 2026-12-28
-import '../../widgets/number_stepper.dart'; // 2026-12-23
 import '../../widgets/odometer.dart'; // 2026-12-19
+import '../../widgets/task_sheet.dart'; // 2026-12-29
 import '../../widgets/week_strip.dart'; // 2026-12-20
+import '../dayplan/day_plan_pull.dart'; // 2026-12-29
+import '../dayplan/day_plan_screen.dart'; // 2026-12-28
 
 // 2026-12-20: now a StatefulWidget, because it remembers which day is picked in the week strip
-// 2026-12-23: tap a task to edit it, hold and drag to reorder, one sheet for add and edit.
+// 2026-12-23: tap a task to edit it, hold and drag to reorder.
 // 2026-12-28: headings open and close, ticked tasks slide down, "Clear for today" screen.
+// 2026-12-29: the add / edit sheet moved to widgets/task_sheet.dart, shared with Day Plan.
 class TodoScreen extends StatefulWidget {
   const TodoScreen({super.key});
 
@@ -82,105 +85,8 @@ class _TodoScreenState extends State<TodoScreen> {
   // 2026-12-23: one sheet for both adding a task and editing one (tap a task to edit it)
   void _add() => _sheet();
 
-  void _sheet({Task? edit}) {
-    final c = TextEditingController(text: edit?.title ?? '');
-    c.selection = TextSelection.collapsed(offset: c.text.length); // cursor at the end
-    int target = edit?.target ?? 0;
-    final canDue = context.read<AuthProvider>().canUseDeadlines; // 2026-12-20
-    final viewing = _selected; // 2026-12-28: a new task starts on the day you are viewing
-    DateTime? due = edit != null ? edit.due : (canDue ? viewing : null);
-    bool hasTime = edit?.hasTime ?? false; // 2026-12-20
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setS) {
-        void submit() {
-          final text = c.text.trim();
-          final tasks = context.read<TaskProvider>();
-          if (edit != null) {
-            // an empty title keeps the old one, the other changes are still saved
-            tasks.update(edit,
-                title: text.isEmpty ? edit.title : text,
-                target: target,
-                setDeadline: canDue,
-                due: due,
-                hasTime: hasTime);
-          } else if (text.isNotEmpty) {
-            tasks.add(text, target: target, due: due, hasTime: hasTime);
-            // 2026-12-28: say where it went if it is not on the day you are looking at
-            final day = due;
-            if (viewing != null && (day == null || !sameDay(day, viewing))) {
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(SnackBar(
-                    content: Text(day == null
-                        ? 'Added without a date'
-                        : 'Added to ${dayLabel(day)}')));
-            }
-          }
-          Navigator.pop(ctx);
-        }
-
-        // 2026-12-20: scrolls, so the taller sheet still fits above the keyboard
-        return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
-          child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(edit == null ? 'New task' : 'Edit task', style: heading), // 2026-12-14 (2026-12-20: no const, heading follows dark mode)
-                const SizedBox(height: 12),
-                TextField(
-                  controller: c,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.sentences, // 2026-12-23
-                  decoration: const InputDecoration(hintText: 'What do you want to get done?'),
-                  onSubmitted: (_) => submit(),
-                ),
-                const SizedBox(height: 12),
-                // 2026-12-20: deadline chips for accounts, a quiet locked line for Guests
-                if (canDue) ...[
-                  Text('Deadline', style: TextStyle(color: AppColors.muted)),
-                  const SizedBox(height: 8),
-                  DuePicker(
-                      due: due,
-                      hasTime: hasTime,
-                      viewing: viewing, // 2026-12-28
-                      onChanged: (d, h) => setS(() {
-                            due = d;
-                            hasTime = h;
-                          })),
-                ] else
-                  Row(children: [
-                    Icon(Icons.lock_outline_rounded, size: 16, color: AppColors.muted),
-                    const SizedBox(width: 8),
-                    Text('Deadlines · Not available in Guest mode',
-                        style: TextStyle(color: AppColors.muted)),
-                  ]),
-                const SizedBox(height: 12),
-                // 2026-12-23: now the shared stepper, so you can tap the number and type it
-                Row(children: [
-                  Text('Pomodoros', style: TextStyle(color: AppColors.muted)),
-                  const Spacer(),
-                  NumberStepper(
-                      value: target,
-                      min: 0,
-                      max: 12,
-                      zeroLabel: 'None',
-                      onChanged: (v) => setS(() => target = v)),
-                ]),
-                const SizedBox(height: 8),
-                // 2026-12-14: the Add button now gets its own full-width row
-                SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                        onPressed: submit,
-                        child: Text(edit == null ? 'Add task' : 'Save'))),
-              ]),
-        );
-      }),
-    );
-  }
+  // 2026-12-29: the sheet lives in widgets/task_sheet.dart, shared with Day Plan
+  void _sheet({Task? edit}) => showTaskSheet(context, edit: edit, viewing: _selected);
 
   // 2026-12-20: tap a due pill to change or clear that task's deadline
   void _reschedule(Task t) {
@@ -363,6 +269,7 @@ class _TodoScreenState extends State<TodoScreen> {
             .length
     ];
     final filtered = _selected != null;
+    DayPlanPull.viewing = _selected; // 2026-12-29: swiping up opens this day
     // 2026-12-28: every group shows ticked tasks at the bottom
     final sections = [
       for (final s in _sections(list, today))
@@ -406,7 +313,17 @@ class _TodoScreenState extends State<TodoScreen> {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
         sliver: SliverList(
           delegate: SliverChildListDelegate([
-            Text('To Do', style: heading), // 2026-12-20: was "Today", now that tasks can have other days
+            // 2026-12-28: title, with the way into Day Plan on the right
+            Row(children: [
+              Text('To Do', style: heading),
+              const Spacer(),
+              if (canDue)
+                TextButton.icon(
+                    onPressed: () =>
+                        Navigator.push(context, DayPlanScreen.route(context, _selected)),
+                    icon: const Icon(Icons.view_day_outlined, size: 20),
+                    label: const Text('Day Plan')),
+            ]),
             // 2026-12-19: "N left" rolls like an odometer, and the line grows in when the first task is added
             AnimatedSize(
               duration: Motion.of(context),

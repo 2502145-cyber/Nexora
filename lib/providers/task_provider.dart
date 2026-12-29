@@ -121,6 +121,11 @@ class TaskProvider extends ChangeNotifier {
     _changed();
   }
 
+    // 2026-12-28: puts a task on the Day Plan at this time (null takes it off)
+  void setStart(Task t, DateTime? start) {
+    t.start = start;
+    _changed();
+  }
   void toggle(Task t) {
     t.done = !t.done;
     _changed();
