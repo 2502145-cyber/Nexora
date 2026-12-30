@@ -1,13 +1,13 @@
-// 2026-12-20: new file. Keeps the phone's reminders in step with your deadlines.
-// Whenever a task or the account changes, it works out what should be scheduled and updates the phone.
-// 2026-12-20: routines with a schedule are reminded too (the next 4 weeks, planned again on every change and every app start).
-// 2026-12-22: sendTest now returns the reason when it fails, and there is a "test in 1 minute".
+// 2026-12-20: new file. Keeps the phone's reminders in step with your deadlines and routines.
+// 2026-12-22: sendTest returns the reason when it fails, and there is a "test in 1 minute".
+// 2026-12-30: new wording with variations. A renamed task now updates its reminder.
 import 'package:flutter/foundation.dart';
 import '../core/services/notification_service.dart';
 import '../core/services/storage_service.dart';
+import '../core/utils/due_format.dart';
 import '../models/reminder.dart';
 import 'auth_provider.dart';
-import 'routine_provider.dart'; // 2026-12-20
+import 'routine_provider.dart';
 import 'task_provider.dart';
 
 class ReminderProvider extends ChangeNotifier {
@@ -16,7 +16,7 @@ class ReminderProvider extends ChangeNotifier {
     leadMin = _storage.loadRemindLead();
     _auth.addListener(_changed);
     _tasks.addListener(_changed);
-    _routines.addListener(_changed); // 2026-12-20
+    _routines.addListener(_changed);
     _init = _service.init().then((_) async {
       blocked = enabled && !await _service.allowed() && _storage.loadRemindAsked();
       notifyListeners();
@@ -26,12 +26,17 @@ class ReminderProvider extends ChangeNotifier {
 
   final AuthProvider _auth;
   final TaskProvider _tasks;
-  final RoutineProvider _routines; // 2026-12-20
+  final RoutineProvider _routines;
   final StorageService _storage;
   final NotificationService _service;
 
   static const dayOnlyHour = 8; // day-only deadlines remind at 8:00 AM
   static const _maxPlanned = 200; // Android allows about 500 waiting alarms, so we stay well under
+
+  // the wording takes turns, so reminders don't all read the same
+  static const _soonLines = ['Time to wrap it up.', 'A good moment to begin.', 'One thing at a time.'];
+  static const _dayLines = ['Pick a time that suits you.', 'A small start counts.', 'Fit it in when you can.'];
+  static const _routineLines = ['Your blocks are ready', 'Time to begin', 'One block at a time'];
 
   bool enabled = true; // the Settings switch
   int leadMin = 10; // minutes before a timed deadline (0 = at the time)
@@ -56,15 +61,25 @@ class ReminderProvider extends ChangeNotifier {
             ? due.subtract(Duration(minutes: leadMin))
             : DateTime(due.year, due.month, due.day, dayOnlyHour);
         if (!at.isAfter(now)) continue; // already passed
+        final pick = t.id.hashCode % 3;
+        final String body;
+        if (!t.hasTime) {
+          body = 'Due today. ${_dayLines[pick]}';
+        } else if (leadMin == 0) {
+          body = 'Due now · ${timeLabel(due)}';
+        } else {
+          body = 'Due in ${leadText(leadMin)} · ${timeLabel(due)}. ${_soonLines[pick]}';
+        }
         out.add(Reminder(
           id: t.id.hashCode & 0x7fffffff,
           at: at,
-          title: !t.hasTime ? 'Due today' : (leadMin == 0 ? 'Due now' : 'Due in ${leadText(leadMin)}'),
-          body: t.title,
+          title: t.title,
+          body: body,
+          kind: NoticeKind.task,
         ));
       }
     }
-    // 2026-12-20: one reminder for every time a scheduled routine comes up in the next 4 weeks
+    // one reminder for every time a scheduled routine comes up in the next 4 weeks
     if (_auth.canUseRoutines) {
       for (final r in _routines.list) {
         final s = r.schedule;
@@ -73,8 +88,9 @@ class ReminderProvider extends ChangeNotifier {
           out.add(Reminder(
             id: Object.hash(r.id, at.year, at.month, at.day) & 0x7fffffff,
             at: at,
-            title: 'Time for ${r.name}',
-            body: 'Tap to open it · ${r.timeText}',
+            title: r.name,
+            body: '${_routineLines[at.day % 3]} · ${r.timeText}. Tap to open.',
+            kind: NoticeKind.routine,
             routineId: r.id,
           ));
         }
@@ -95,7 +111,9 @@ class ReminderProvider extends ChangeNotifier {
   Future<void> _sync() async {
     await _init;
     final plan = _plan();
-    final key = plan.map((r) => '${r.id}@${r.at.millisecondsSinceEpoch}:${r.title}').join(',');
+    final key = plan
+        .map((r) => '${r.id}@${r.at.millisecondsSinceEpoch}:${r.title}:${r.body}')
+        .join(',');
     if (key == _last) return;
     _last = key;
     // the first time something needs a reminder, ask Android once
@@ -136,7 +154,7 @@ class ReminderProvider extends ChangeNotifier {
     _changed();
   }
 
-  // 2026-12-22: returns null if the notification was sent, or the reason it was not
+  // returns null if the notification was sent, or the reason it was not
   Future<String?> sendTest() async {
     await _init;
     if (!await _service.allowed()) await _service.askPermission();
@@ -146,7 +164,7 @@ class ReminderProvider extends ChangeNotifier {
     return _service.showNow();
   }
 
-  // 2026-12-22: schedules a test for 1 minute from now, so you can close the app and check it still arrives
+  // schedules a test for 1 minute from now, so you can close the app and check it still arrives
   Future<String?> sendTestInOneMinute() async {
     await _init;
     if (!await _service.allowed()) await _service.askPermission();
@@ -161,7 +179,7 @@ class ReminderProvider extends ChangeNotifier {
   void dispose() {
     _auth.removeListener(_changed);
     _tasks.removeListener(_changed);
-    _routines.removeListener(_changed); // 2026-12-20
+    _routines.removeListener(_changed);
     super.dispose();
   }
 }

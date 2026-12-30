@@ -72,3 +72,12 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
+// 2026-12-30: after a release build, also save a copy named nexora.apk
+val apkDir = layout.buildDirectory.dir("outputs/flutter-apk")
+tasks.register("copyNexoraApk") {
+    doLast {
+        val apk = apkDir.get().asFile.resolve("app-release.apk")
+        if (apk.exists()) apk.copyTo(apk.resolveSibling("nexora.apk"), overwrite = true)
+    }
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy("copyNexoraApk") }

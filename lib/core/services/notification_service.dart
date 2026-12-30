@@ -1,59 +1,28 @@
 // 2026-12-20: new file. The only place that talks to Android's notification system.
-// It does nothing on the web or other platforms, so the FlutLab preview keeps working.
-// 2026-12-20: routine reminders get their own channel, and tapping one reports the routine id through onTap.
-// 2026-12-22: the test buttons now report WHY a notification failed. Timer-end alerts added.
-// replaceAll no longer wipes the timer-end alerts.
+// It does nothing on the web or other platforms.
+// 2026-12-22: tests report WHY a notification failed. Timer-end alerts added.
+// 2026-12-30: the look now comes from notification_style.dart.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import '../../models/reminder.dart';
+import 'notification_style.dart';
 
 class NotificationService {
   final _plugin = FlutterLocalNotificationsPlugin();
+  final _style = NotificationStyle();
   bool _ready = false;
-  String? _initError; // 2026-12-22: why start-up failed, so Settings can show it
+  String? _initError; // why start-up failed, so Settings can show it
 
-  // 2026-12-22: ids that replaceAll must never cancel
+  // ids that replaceAll must never cancel
   static const testId = 1;
   static const focusEndId = 2;
   static const routineEndId = 3;
   static const scheduledTestId = 4;
   static const _reserved = {testId, focusEndId, routineEndId, scheduledTestId};
 
-  // 2026-12-20: called with the routine id when a routine notification is tapped. Set it before init().
+  // called with the routine id when a routine notification is tapped. Set it before init().
   void Function(String routineId)? onTap;
-
-  static const _details = NotificationDetails(
-    android: AndroidNotificationDetails(
-      'deadlines',
-      'Deadlines',
-      channelDescription: 'Reminders for task deadlines',
-      importance: Importance.high,
-      priority: Priority.high,
-    ),
-  );
-
-  // 2026-12-20
-  static const _routineDetails = NotificationDetails(
-    android: AndroidNotificationDetails(
-      'routines',
-      'Routines',
-      channelDescription: 'Reminders for your routines',
-      importance: Importance.high,
-      priority: Priority.high,
-    ),
-  );
-
-  // 2026-12-22: "your Pomodoro or routine block ended" while the app is in the background
-  static const _timerDetails = NotificationDetails(
-    android: AndroidNotificationDetails(
-      'timers',
-      'Timers',
-      channelDescription: 'Tells you when a Pomodoro or a routine block ends',
-      importance: Importance.high,
-      priority: Priority.high,
-    ),
-  );
 
   bool get _supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -63,14 +32,15 @@ class NotificationService {
       await _plugin.initialize(
         const InitializationSettings(
             android: AndroidInitializationSettings('ic_stat_nexora')),
-        onDidReceiveNotificationResponse: (r) => _tapped(r.payload), // 2026-12-20: app is open or in the background
+        onDidReceiveNotificationResponse: (r) => _tapped(r.payload),
       );
+      await _style.prepare(); // 2026-12-30: draw the badges before anything is scheduled
       _ready = true;
-      // 2026-12-20: the app was closed and this notification started it
+      // the app was closed and this notification started it
       final d = await _plugin.getNotificationAppLaunchDetails();
       if (d?.didNotificationLaunchApp ?? false) _tapped(d!.notificationResponse?.payload);
     } catch (e) {
-      _initError = '$e'; // 2026-12-22
+      _initError = '$e';
       debugPrint('Notifications could not start: $e'); // the app still works without them
     }
   }
@@ -102,7 +72,7 @@ class NotificationService {
     }
   }
 
-  // 2026-12-22: cancels every waiting reminder EXCEPT the reserved ones (tests and timer-end alerts)
+  // cancels every waiting reminder EXCEPT the reserved ones (tests and timer-end alerts)
   Future<void> _cancelReminders() async {
     final waiting = await _plugin.pendingNotificationRequests();
     for (final p in waiting) {
@@ -114,18 +84,17 @@ class NotificationService {
   Future<void> replaceAll(List<Reminder> reminders) async {
     if (!_ready) return;
     try {
-      await _cancelReminders(); // 2026-12-22: was cancelAll(), which also killed the timer-end alerts
+      await _cancelReminders();
       for (final r in reminders) {
         // an exact moment is the same everywhere, so UTC is enough here
         final when = tz.TZDateTime.from(r.at, tz.UTC);
+        final details = _style.details(r.kind, r.title, r.body);
         try {
-          await _schedule(r.id, r.title, r.body, when,
-              r.routineId == null ? _details : _routineDetails, r.routineId,
+          await _schedule(r.id, r.title, r.body, when, details, r.routineId,
               AndroidScheduleMode.exactAllowWhileIdle);
         } catch (_) {
           // exact alarms refused: still remind, maybe a few minutes late
-          await _schedule(r.id, r.title, r.body, when,
-              r.routineId == null ? _details : _routineDetails, r.routineId,
+          await _schedule(r.id, r.title, r.body, when, details, r.routineId,
               AndroidScheduleMode.inexactAllowWhileIdle);
         }
       }
@@ -134,7 +103,6 @@ class NotificationService {
     }
   }
 
-  // 2026-12-22: one shared scheduling call (was two copies)
   Future<void> _schedule(int id, String title, String body, tz.TZDateTime when,
           NotificationDetails details, String? payload, AndroidScheduleMode mode) =>
       _plugin.zonedSchedule(id, title, body, when, details,
@@ -143,18 +111,22 @@ class NotificationService {
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime);
 
-  // 2026-12-22: a single alert at a set time (used by the timers and the "in 1 minute" test).
+  // A single alert at a set time (used by the timers and the "in 1 minute" test).
   // Returns null if it worked, or a short reason if it did not.
   Future<String?> scheduleOnce(int id, DateTime at, String title, String body) async {
     if (!_ready) return _notReadyText();
     final when = tz.TZDateTime.from(at, tz.UTC);
+    final kind = id == routineEndId
+        ? NoticeKind.routine
+        : (title.startsWith('Break') ? NoticeKind.breakOver : NoticeKind.focusDone);
+    final details = _style.details(kind, title, body);
     try {
-      await _schedule(id, title, body, when, _timerDetails, null,
+      await _schedule(id, title, body, when, details, null,
           AndroidScheduleMode.exactAllowWhileIdle);
       return null;
     } catch (_) {
       try {
-        await _schedule(id, title, body, when, _timerDetails, null,
+        await _schedule(id, title, body, when, details, null,
             AndroidScheduleMode.inexactAllowWhileIdle);
         return null;
       } catch (e) {
@@ -164,7 +136,6 @@ class NotificationService {
     }
   }
 
-  // 2026-12-22
   Future<void> cancel(int id) async {
     if (!_ready) return;
     try {
@@ -174,12 +145,13 @@ class NotificationService {
 
   String _notReadyText() => 'Notifications did not start on this phone. ${_initError ?? ''}'.trim();
 
-  // For the "Send a test" button in Settings.
-  // 2026-12-22: returns null if shown, or the reason it failed (so the app can tell you).
+  // For the "Send a test" button in Settings. Returns null if shown, or the reason it failed.
   Future<String?> showNow() async {
     if (!_ready) return _notReadyText();
+    const title = 'Nexora';
+    const body = 'Reminders are working.';
     try {
-      await _plugin.show(testId, 'Nexora', 'Reminders are working.', _timerDetails);
+      await _plugin.show(testId, title, body, _style.details(NoticeKind.task, title, body));
       return null;
     } catch (e) {
       debugPrint('Test notification failed: $e');
