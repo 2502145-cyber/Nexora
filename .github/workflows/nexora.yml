@@ -24,7 +24,8 @@ jobs:
 
       - name: Check the tag matches pubspec
         if: startsWith(github.ref, 'refs/tags/v')
-        run: grep -q "^version: ${GITHUB_REF_NAME#v}+" pubspec.yaml
+        run: |
+          grep -q "^version: ${GITHUB_REF_NAME#v}+" pubspec.yaml
 
       - name: Restore the signing key
         if: startsWith(github.ref, 'refs/tags/v')
