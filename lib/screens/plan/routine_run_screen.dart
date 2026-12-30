@@ -11,7 +11,7 @@ import '../../providers/routine_run_provider.dart';
 import '../../widgets/draw_check.dart';
 import '../../widgets/routine_badge.dart';
 import '../../widgets/timer_ring.dart';
-
+import '../../widgets/away_question.dart'; // 2026-12-30
 class RoutineRunScreen extends StatelessWidget {
   const RoutineRunScreen({super.key});
 
@@ -156,10 +156,14 @@ class RoutineRunScreen extends StatelessWidget {
                                 const SizedBox(height: 24),
                                 // 2026-12-19: Start/Pause for timed blocks, Done for a Reps block.
                                 // Only Start starts a timer. Done just confirms you did the reps.
-                                _RunButton(
-                                  label: step.isReps ? 'Done' : (run.running ? 'Pause' : 'Start'),
-                                  onTap: step.isReps ? run.completeReps : run.toggle,
-                                ),
+                                // 2026-12-30: first answer about blocks that ended while you were away
+                                if (run.awayBlocks > 0)
+                                  AwayQuestion(blocks: run.awayBlocks, onAnswer: run.answerAway)
+                                else
+                                  _RunButton(
+                                    label: step.isReps ? 'Done' : (run.running ? 'Pause' : 'Start'),
+                                    onTap: step.isReps ? run.completeReps : run.toggle,
+                                  ),
                                 // Skip is only for rest blocks (work done is work done)
                                 AnimatedSize(
                                   duration: Motion.of(context),

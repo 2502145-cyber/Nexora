@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.5
+* Routines alert you at every block, even with the app in the background
+* Blocks that ended while you were away are only counted if you say you did them
+
+
 ## 1.0.4
 * Focus and routine timers are now kept when the app is closed
 

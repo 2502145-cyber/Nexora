@@ -193,8 +193,12 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   // 2026-12-22: going to the background schedules a "time's up" notification; coming back removes it
   @override
+  // 2026-12-22: going to the background schedules a "time's up" notification; coming back removes it
+  // 2026-12-30: the ticker stops in the background, so it can't cancel that notification
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused && running && _endsAt != null) {
+      _timer?.cancel();
       scheduleEnd?.call(
         _endsAt!,
         isFocus ? 'Focus session done' : 'Break is over',
@@ -202,6 +206,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
       );
     } else if (state == AppLifecycleState.resumed) {
       cancelEnd?.call();
+      if (running) _startTicker();
       _tick(); // catch up straight away, without waiting for the next tick
     }
   }

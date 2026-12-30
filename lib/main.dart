@@ -40,10 +40,8 @@ Future<void> main() async {
     notifications.scheduleOnce(NotificationService.focusEndId, at, title, body);
   };
   pomodoro.cancelEnd = () => notifications.cancel(NotificationService.focusEndId);
-  runner.scheduleEnd = (at, title, body) {
-    notifications.scheduleOnce(NotificationService.routineEndId, at, title, body);
-  };
-  runner.cancelEnd = () => notifications.cancel(NotificationService.routineEndId);
+  // 2026-12-30: one alert for every block that is coming, not just the current one
+  runner.scheduleAlerts = notifications.setRoutineAlerts;
 
   // 2026-12-10: on any account change, remove banners so task titles don't leak to the next person
   auth.addListener(() {

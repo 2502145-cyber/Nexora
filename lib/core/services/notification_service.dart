@@ -1,7 +1,7 @@
 // 2026-12-20: new file. The only place that talks to Android's notification system.
 // It does nothing on the web or other platforms.
 // 2026-12-22: tests report WHY a notification failed. Timer-end alerts added.
-// 2026-12-30: the look now comes from notification_style.dart.
+// 2026-12-30: the look now comes from notification_style.dart. A routine gets one alert per block.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -13,13 +13,18 @@ class NotificationService {
   final _style = NotificationStyle();
   bool _ready = false;
   String? _initError; // why start-up failed, so Settings can show it
+  Future<void> _routineQueue = Future.value(); // 2026-12-30: one routine update at a time
 
   // ids that replaceAll must never cancel
   static const testId = 1;
   static const focusEndId = 2;
-  static const routineEndId = 3;
   static const scheduledTestId = 4;
-  static const _reserved = {testId, focusEndId, routineEndId, scheduledTestId};
+  static const _reserved = {testId, focusEndId, scheduledTestId};
+
+  // 2026-12-30: routine block alerts use the ids 100 to 139
+  static const _routineFirst = 100;
+  static const _routineMax = 40;
+  static bool _isRoutine(int id) => id >= _routineFirst && id < _routineFirst + _routineMax;
 
   // called with the routine id when a routine notification is tapped. Set it before init().
   void Function(String routineId)? onTap;
@@ -72,11 +77,11 @@ class NotificationService {
     }
   }
 
-  // cancels every waiting reminder EXCEPT the reserved ones (tests and timer-end alerts)
+  // cancels every waiting reminder EXCEPT the tests and timer alerts
   Future<void> _cancelReminders() async {
     final waiting = await _plugin.pendingNotificationRequests();
     for (final p in waiting) {
-      if (!_reserved.contains(p.id)) await _plugin.cancel(p.id);
+      if (!_reserved.contains(p.id) && !_isRoutine(p.id)) await _plugin.cancel(p.id);
     }
   }
 
@@ -111,12 +116,23 @@ class NotificationService {
           uiLocalNotificationDateInterpretation:
               UILocalNotificationDateInterpretation.absoluteTime);
 
+  // 2026-12-30: replaces all routine block alerts. An empty list just removes them.
+  Future<void> setRoutineAlerts(String title, List<({DateTime at, String body})> alerts) =>
+      _routineQueue = _routineQueue.then((_) async {
+        for (var i = 0; i < _routineMax; i++) {
+          await cancel(_routineFirst + i);
+        }
+        for (var i = 0; i < alerts.length && i < _routineMax; i++) {
+          await scheduleOnce(_routineFirst + i, alerts[i].at, title, alerts[i].body);
+        }
+      });
+
   // A single alert at a set time (used by the timers and the "in 1 minute" test).
   // Returns null if it worked, or a short reason if it did not.
   Future<String?> scheduleOnce(int id, DateTime at, String title, String body) async {
     if (!_ready) return _notReadyText();
     final when = tz.TZDateTime.from(at, tz.UTC);
-    final kind = id == routineEndId
+    final kind = _isRoutine(id)
         ? NoticeKind.routine
         : (title.startsWith('Break') ? NoticeKind.breakOver : NoticeKind.focusDone);
     final details = _style.details(kind, title, body);

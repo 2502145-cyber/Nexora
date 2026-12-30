@@ -2,8 +2,8 @@
 // It is clock-based: it stores WHEN the current block ends, not a count of ticks.
 // So if the phone sleeps or the app is in the background, the time is still right when you come back.
 // 2026-12-19: now also handles Reps blocks (no timer, you tap Done) and logs your work for the Progress tab.
-// 2026-12-22: when the app goes to the background, a phone notification is set for the end of the current block.
 // 2026-12-30: a routine under way is saved, so it survives the app being closed or killed.
+// 2026-12-30: every coming block gets an alert, and missed blocks are only counted if you say so.
 import 'dart:async';
 import 'package:flutter/material.dart'; // 2026-12-20: was foundation.dart, material is needed for the SnackBar
 import 'package:flutter/services.dart';
@@ -33,10 +33,11 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
   DateTime? _endsAt; // when the current block ends (used while running)
   Duration _left = Duration.zero; // time left in the current block (used while paused)
   Timer? _ticker;
+  int awayBlocks = 0; // 2026-12-30: work blocks waiting for your answer (0 = nothing to ask)
+  DateTime? _awayEndsAt; // 2026-12-30: when the current block would have ended if you kept going
   bool Function()? focusIsRunning; // 2026-12-20: set in main.dart. True while a Focus session is running.
-  // 2026-12-22: set in main.dart. Shows a phone notification when a block ends while the app is in the background.
-  void Function(DateTime at, String title, String body)? scheduleEnd;
-  void Function()? cancelEnd;
+  // 2026-12-30: set in main.dart. Schedules an alert for every coming block (an empty list removes them).
+  void Function(String title, List<({DateTime at, String body})> alerts)? scheduleAlerts;
   bool get loaded => routine != null;
 
   // 2026-12-20: true while a timed block counts down, or while a Reps block waits for Done.
@@ -121,27 +122,64 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
       _left = Duration(milliseconds: d['leftMs'] as int); // paused, or waiting on reps
       return;
     }
-    final end = DateTime.parse(endsAt);
-    if (end.isAfter(DateTime.now())) {
+    _endsAt = DateTime.parse(endsAt);
+    running = true;
+    _catchUp();
+  }
+
+  // 2026-12-30: works out what happened while you were away.
+  // The block you left running counts. If more work blocks ended after it, you are asked first.
+  void _catchUp() {
+    if (!running) return;
+    final now = DateTime.now();
+    var t = _endsAt!;
+    var extra = 0;
+    for (var i = index + 1; i < steps.length && !steps[i].isReps; i++) {
+      t = t.add(Duration(seconds: steps[i].seconds));
+      if (t.isAfter(now)) break;
+      if (!steps[i].isRest) extra++;
+    }
+    if (extra == 0) {
+      _startTicker();
+      _tick(); // nothing to ask: carry on by the clock
+      return;
+    }
+    final end = _endsAt!;
+    _logDone(steps[index], end);
+    index++;
+    running = false;
+    _endsAt = null;
+    _ticker?.cancel();
+    _left = Duration(seconds: steps[index].seconds);
+    _awayEndsAt = end.add(_left);
+    awayBlocks = extra;
+    _save();
+    notifyListeners();
+  }
+
+  // 2026-12-30: "did you do them?" Yes = count them and jump to where the clock is. No = wait here.
+  void answerAway(bool didThem) {
+    final end = _awayEndsAt;
+    _clearAway();
+    if (didThem && end != null) {
       _endsAt = end;
       running = true;
       _startTicker();
-      return;
-    }
-    // the block ran out while the app was closed: it counts, but the ones after it wait for you
-    _logDone(steps[index], end);
-    if (index + 1 >= steps.length) {
-      _finish();
-    } else {
-      index++;
-      _left = Duration(seconds: steps[index].seconds);
+      _tick();
     }
     _save();
+    notifyListeners();
+  }
+
+  void _clearAway() {
+    awayBlocks = 0;
+    _awayEndsAt = null;
   }
 
   // Gets a routine ready. It does not start: only the Start button starts a timer.
   void load(Routine r) {
     _ticker?.cancel();
+    _clearAway(); // 2026-12-30
     routine = r;
     steps = r.steps;
     index = 0;
@@ -167,6 +205,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
         ..showSnackBar(const SnackBar(content: Text('A Focus session is running. Pause it first.')));
       return;
     }
+    _clearAway(); // 2026-12-30
     _endsAt = DateTime.now().add(_left);
     running = true;
     _startTicker();
@@ -180,19 +219,41 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_left.isNegative) _left = Duration.zero;
     running = false;
     _ticker?.cancel();
-    cancelEnd?.call(); // 2026-12-22
+    _cancelAlerts();
     _save(); // 2026-12-30
     notifyListeners();
   }
 
-  // 2026-12-22: going to the background sets a notification for the end of this block; coming back removes it
+  // 2026-12-30: one alert per coming block, stopping at a Reps block (it waits for you)
+  List<({DateTime at, String body})> _alerts() {
+    final out = <({DateTime at, String body})>[];
+    var t = _endsAt!;
+    for (var i = index; i < steps.length; i++) {
+      if (i > index) t = t.add(Duration(seconds: steps[i].seconds));
+      final after = i + 1 < steps.length ? steps[i + 1] : null;
+      out.add((
+        at: t,
+        body: after == null
+            ? 'Routine complete. Nice work.'
+            : '${steps[i].block.title} done. Next: ${after.block.title}',
+      ));
+      if (after == null || after.isReps) break;
+    }
+    return out;
+  }
+
+  void _cancelAlerts() => scheduleAlerts?.call('', const []);
+
+  // 2026-12-22: going to the background sets notifications; coming back removes them
+  // 2026-12-30: the ticker stops in the background, so it can't cancel them early
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused && running && _endsAt != null && routine != null) {
-      scheduleEnd?.call(_endsAt!, routine!.name, 'This block is finished. Open Nexora to continue.');
+      _ticker?.cancel();
+      scheduleAlerts?.call(routine!.name, _alerts());
     } else if (state == AppLifecycleState.resumed) {
-      cancelEnd?.call();
-      if (running) _tick(); // catch up straight away
+      _cancelAlerts();
+      _catchUp();
     }
   }
 
@@ -204,10 +265,9 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
   void _tick() {
     final now = DateTime.now();
     final before = index; // 2026-12-30
-    // If the phone was asleep, several blocks may have ended meanwhile.
     // Move forward until we are inside a block that is still running, or at a Reps block.
     while (running && !now.isBefore(_endsAt!)) {
-      _logDone(steps[index]); // 2026-12-19: the block that just ended counts
+      _logDone(steps[index], _endsAt); // 2026-12-19: the block that just ended counts
       if (index + 1 >= steps.length) {
         _finish();
         break;
@@ -227,7 +287,6 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
   // 2026-12-19: the timer stops and the routine waits for you to do your reps
   void _waitForReps() {
     _ticker?.cancel();
-    cancelEnd?.call(); // 2026-12-22
     running = false;
     _endsAt = null;
     _left = Duration.zero;
@@ -258,7 +317,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // 2026-12-19: saves a finished step for the Progress tab (work blocks and reps count, rests do not)
-  // 2026-12-30: `at` is used when the block ended while the app was closed
+  // 2026-12-30: `at` is when the block really ended
   void _logDone(RunStep s, [DateTime? at]) {
     if (routine == null) return;
     final when = at ?? DateTime.now();
@@ -271,7 +330,6 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void _finish() {
     _ticker?.cancel();
-    cancelEnd?.call(); // 2026-12-22
     running = false;
     finished = true;
     _endsAt = null;
@@ -288,6 +346,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
   void skip() {
     final c = current;
     if (c == null || !c.isRest) return;
+    _clearAway(); // 2026-12-30
     if (index + 1 >= steps.length) {
       _finish();
     } else {
@@ -315,7 +374,8 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     _ticker?.cancel();
-    cancelEnd?.call(); // 2026-12-22
+    _cancelAlerts();
+    _clearAway(); // 2026-12-30
     running = false;
     finished = false;
     routine = null;
