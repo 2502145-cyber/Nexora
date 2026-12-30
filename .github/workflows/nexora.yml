@@ -43,11 +43,14 @@ jobs:
           keyAlias=nexora
           EOF
 
+            # 2026-12-30: the release description comes from CHANGELOG.md
       - name: Build and publish
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          awk -v v="## ${GITHUB_REF_NAME#v}" '{sub(/\r$/,"")} $0==v{f=1;next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          test -s notes.md
           flutter build apk --release --no-shrink
           cp build/app/outputs/flutter-apk/app-release.apk nexora.apk
-          gh release create "$GITHUB_REF_NAME" nexora.apk --title "Nexora $GITHUB_REF_NAME" --generate-notes
+          gh release create "$GITHUB_REF_NAME" nexora.apk --title "Nexora $GITHUB_REF_NAME" --notes-file notes.md --generate-notes

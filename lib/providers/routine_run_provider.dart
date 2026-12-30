@@ -3,9 +3,11 @@
 // So if the phone sleeps or the app is in the background, the time is still right when you come back.
 // 2026-12-19: now also handles Reps blocks (no timer, you tap Done) and logs your work for the Progress tab.
 // 2026-12-22: when the app goes to the background, a phone notification is set for the end of the current block.
+// 2026-12-30: a routine under way is saved, so it survives the app being closed or killed.
 import 'dart:async';
 import 'package:flutter/material.dart'; // 2026-12-20: was foundation.dart, material is needed for the SnackBar
 import 'package:flutter/services.dart';
+import '../core/services/storage_service.dart'; // 2026-12-30
 import '../core/utils/messenger.dart'; // 2026-12-20
 import '../models/routine.dart';
 import '../models/routine_entry.dart';
@@ -13,12 +15,14 @@ import 'auth_provider.dart';
 import 'routine_log_provider.dart';
 
 class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
-  RoutineRunProvider(this._auth, this._log) {
+  RoutineRunProvider(this._auth, this._log, this._storage) {
+    _restore(); // 2026-12-30
     _auth.addListener(end); // logging in or out stops any running routine
     WidgetsBinding.instance.addObserver(this); // 2026-12-22
   }
   final AuthProvider _auth;
   final RoutineLogProvider _log; // 2026-12-19
+  final StorageService _storage; // 2026-12-30
   String _owner = 'guest'; // 2026-12-19: whose routine this is, fixed when it is loaded
 
   Routine? routine; // the routine that is loaded (null = nothing loaded)
@@ -78,6 +82,63 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
           index > 0 ||
           (!steps[index].isReps && remainingSeconds < steps[index].seconds));
 
+  // 2026-12-30: writes down where the routine is. Not started or finished = the saved copy is removed.
+  void _save() {
+    final r = routine;
+    _storage.saveTimer(
+        'routine',
+        r == null || finished || !started
+            ? null
+            : {
+                'owner': _owner,
+                'routine': r.toJson(),
+                'index': index,
+                'endsAt': running ? _endsAt!.toIso8601String() : null,
+                'leftMs': _left.inMilliseconds,
+              });
+  }
+
+  // 2026-12-30: puts the routine back after the app was closed or killed
+  void _restore() {
+    final d = _storage.loadTimer('routine');
+    if (d == null) return;
+    if (d['owner'] != _auth.ownerKey) {
+      _storage.saveTimer('routine', null);
+      return;
+    }
+    final r = Routine.fromJson(d['routine'] as Map<String, dynamic>);
+    final saved = d['index'] as int;
+    if (saved >= r.steps.length) {
+      _storage.saveTimer('routine', null);
+      return;
+    }
+    routine = r;
+    steps = r.steps;
+    index = saved;
+    _owner = _auth.ownerKey;
+    final endsAt = d['endsAt'] as String?;
+    if (endsAt == null) {
+      _left = Duration(milliseconds: d['leftMs'] as int); // paused, or waiting on reps
+      return;
+    }
+    final end = DateTime.parse(endsAt);
+    if (end.isAfter(DateTime.now())) {
+      _endsAt = end;
+      running = true;
+      _startTicker();
+      return;
+    }
+    // the block ran out while the app was closed: it counts, but the ones after it wait for you
+    _logDone(steps[index], end);
+    if (index + 1 >= steps.length) {
+      _finish();
+    } else {
+      index++;
+      _left = Duration(seconds: steps[index].seconds);
+    }
+    _save();
+  }
+
   // Gets a routine ready. It does not start: only the Start button starts a timer.
   void load(Routine r) {
     _ticker?.cancel();
@@ -89,6 +150,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
     _endsAt = null;
     _owner = _auth.ownerKey; // 2026-12-19
     _left = Duration(seconds: steps.isEmpty ? 0 : steps.first.seconds);
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
@@ -108,6 +170,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
     _endsAt = DateTime.now().add(_left);
     running = true;
     _startTicker();
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
@@ -118,6 +181,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
     running = false;
     _ticker?.cancel();
     cancelEnd?.call(); // 2026-12-22
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
@@ -139,6 +203,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void _tick() {
     final now = DateTime.now();
+    final before = index; // 2026-12-30
     // If the phone was asleep, several blocks may have ended meanwhile.
     // Move forward until we are inside a block that is still running, or at a Reps block.
     while (running && !now.isBefore(_endsAt!)) {
@@ -155,6 +220,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
       _endsAt = _endsAt!.add(Duration(seconds: steps[index].seconds));
     }
+    if (index != before || finished) _save(); // 2026-12-30: only when something changed
     notifyListeners();
   }
 
@@ -176,6 +242,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
     _logDone(c);
     if (index + 1 >= steps.length) {
       _finish();
+      _save(); // 2026-12-30
       notifyListeners();
       return;
     }
@@ -186,18 +253,19 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
       running = true;
       _startTicker();
     }
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
   // 2026-12-19: saves a finished step for the Progress tab (work blocks and reps count, rests do not)
-  void _logDone(RunStep s) {
+  // 2026-12-30: `at` is used when the block ended while the app was closed
+  void _logDone(RunStep s, [DateTime? at]) {
     if (routine == null) return;
+    final when = at ?? DateTime.now();
     if (s.isReps) {
-      _log.add(_owner,
-          RoutineEntry(at: DateTime.now(), routineId: routine!.id, reps: s.block.reps));
+      _log.add(_owner, RoutineEntry(at: when, routineId: routine!.id, reps: s.block.reps));
     } else if (!s.isRest && s.seconds > 0) {
-      _log.add(_owner,
-          RoutineEntry(at: DateTime.now(), routineId: routine!.id, seconds: s.seconds));
+      _log.add(_owner, RoutineEntry(at: when, routineId: routine!.id, seconds: s.seconds));
     }
   }
 
@@ -232,6 +300,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
         _left = Duration(seconds: steps[index].seconds);
       }
     }
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
@@ -254,6 +323,7 @@ class RoutineRunProvider extends ChangeNotifier with WidgetsBindingObserver {
     index = 0;
     _endsAt = null;
     _left = Duration.zero;
+    _save(); // 2026-12-30
     notifyListeners();
   }
 

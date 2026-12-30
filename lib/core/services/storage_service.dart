@@ -120,7 +120,16 @@ class StorageService {
     all[to] = moved;
     await _prefs.setString(_durationsKey, jsonEncode(all));
   }
+  // ---------- 2026-12-30: running or paused timers, so they survive the app being killed ----------
 
+  Map<String, dynamic>? loadTimer(String name) {
+    final text = _prefs.getString('timer_$name');
+    return text == null ? null : jsonDecode(text) as Map<String, dynamic>;
+  }
+
+  Future<void> saveTimer(String name, Map<String, dynamic>? data) => data == null
+      ? _prefs.remove('timer_$name')
+      : _prefs.setString('timer_$name', jsonEncode(data));
   // ---------- 2026-12-10: shared helpers ----------
 
   Map<String, dynamic> _loadMap(String key) {

@@ -29,7 +29,10 @@ Future<void> main() async {
 
   // 2026-12-20: Focus and routine timers block each other, so each one needs to ask the other
   final pomodoro = PomodoroProvider(auth, tasks, storage);
-  final runner = RoutineRunProvider(auth, routineLog);
+  final runner = RoutineRunProvider(auth, routineLog, storage); // 2026-12-30: now gets storage
+  // 2026-12-30: a routine was under way when the app closed, so open it again
+  final resumed = runner.routine;
+  if (resumed != null) RoutineLaunch.open(resumed.id);
   pomodoro.routineIsBusy = () => runner.busy;
   runner.focusIsRunning = () => pomodoro.running;
   // 2026-12-22: when the app is in the background, a phone notification tells you a Pomodoro or routine block ended

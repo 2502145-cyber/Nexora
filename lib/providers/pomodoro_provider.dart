@@ -1,4 +1,5 @@
 // 2026-12-22: the timer is now clock-based (it stores WHEN it ends), so it stays exact in the background.
+// 2026-12-30: the timer is saved, so it survives the app being closed or killed.
 import 'dart:async';
 import 'package:flutter/material.dart'; // 2026-11-21: was foundation.dart; material needed for the banner
 import '../core/services/storage_service.dart'; // 2026-12-10
@@ -15,6 +16,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     _data.addAll(_storage.loadHistory());
     _loadDurations();
     relaxed = _storage.loadRelaxed(); // 2026-12-25
+    _restore(); // 2026-12-30
     _auth.addListener(_onAuthChanged);
     WidgetsBinding.instance.addObserver(this); // 2026-12-22: to know when the app goes to the background
   }
@@ -36,15 +38,57 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
   // 2026-11-21: the active task, or null if none selected or it was deleted
   Task? get activeTask => activeTaskId == null ? null : _tasks.byId(activeTaskId!);
 
+  // 2026-12-30: writes down where the timer is. Nothing to keep = the saved copy is removed.
+  void _save() {
+    final keep = underWay || !isFocus;
+    _storage.saveTimer(
+        'focus',
+        !keep
+            ? null
+            : {
+                'owner': _auth.ownerKey,
+                'isFocus': isFocus,
+                'remaining': remaining,
+                'endsAt': _endsAt?.toIso8601String(),
+                'taskId': activeTaskId,
+              });
+  }
+
+  // 2026-12-30: puts the timer back after the app was closed or killed
+  void _restore() {
+    final d = _storage.loadTimer('focus');
+    if (d == null) return;
+    if (d['owner'] != _auth.ownerKey) {
+      _storage.saveTimer('focus', null);
+      return;
+    }
+    isFocus = d['isFocus'] as bool;
+    activeTaskId = d['taskId'] as String?;
+    final left = d['remaining'] as int;
+    remaining = left > total ? total : left;
+    final endsAt = d['endsAt'] as String?;
+    if (endsAt == null) return; // it was paused (or a break was waiting for Start)
+    _endsAt = DateTime.parse(endsAt);
+    if (_secondsLeft() <= 0) {
+      _finish(); // it ran out while the app was closed, so it counts
+    } else {
+      remaining = _secondsLeft();
+      running = true;
+      _startTicker();
+    }
+  }
+
   // 2026-11-22: Selects the task for the timer without starting it; tapping again deselects
   void toggleActive(String id) {
     activeTaskId = activeTaskId == id ? null : id;
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
   // 2026-11-22: the x on the "Working on" chip
   void clearActive() {
     activeTaskId = null;
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
@@ -64,6 +108,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     isFocus = true;
     activeTaskId = null; // 2026-11-21: no carry-over between accounts
     _loadDurations(); // 2026-12-10
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
@@ -98,9 +143,15 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     // 2026-12-22: remember WHEN it ends, instead of counting ticks (ticks slow down in the background)
     _endsAt = DateTime.now().add(Duration(seconds: remaining));
     running = true;
+    _startTicker();
+    _save(); // 2026-12-30
+    notifyListeners();
+  }
+
+  // 2026-12-30: its own method, so a restored timer can use it too
+  void _startTicker() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
-    notifyListeners();
   }
 
   // 2026-12-22: whole seconds left, worked out from the clock
@@ -136,6 +187,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       remaining = left;
     }
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
@@ -174,6 +226,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     cancelEnd?.call();
     running = false;
     remaining = total;
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
@@ -187,6 +240,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     running = false;
     isFocus = true;
     remaining = total;
+    _save(); // 2026-12-30
     if (wasRunning) {
       start();
     } else {
@@ -213,6 +267,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
     isFocus = !isFocus;
     remaining = total;
+    _save(); // 2026-12-30
   }
 
   // 2026-11-21: in-app notification with Undo and +1 Pomodoro
@@ -228,6 +283,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
           onPressed: () {
             _tasks.undoAutoTick(t);
             activeTaskId = t.id;
+            _save(); // 2026-12-30
             notifyListeners();
             m.hideCurrentMaterialBanner();
           },
@@ -237,6 +293,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
           onPressed: () {
             _tasks.extend(t);
             activeTaskId = t.id;
+            _save(); // 2026-12-30
             notifyListeners();
             m.hideCurrentMaterialBanner();
           },
@@ -270,6 +327,7 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     cancelEnd?.call();
     running = false;
     remaining = total;
+    _save(); // 2026-12-30
     notifyListeners();
   }
 
