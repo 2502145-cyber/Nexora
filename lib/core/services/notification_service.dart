@@ -117,14 +117,20 @@ class NotificationService {
               UILocalNotificationDateInterpretation.absoluteTime);
 
   // 2026-12-30: replaces all routine block alerts. An empty list just removes them.
+    // 2026-12-30: replaces all routine block alerts. An empty list just removes them.
+  // New ones are set first, so they are in place even if Android pauses the app quickly.
   Future<void> setRoutineAlerts(String title, List<({DateTime at, String body})> alerts) =>
       _routineQueue = _routineQueue.then((_) async {
-        for (var i = 0; i < _routineMax; i++) {
+        var set = 0;
+        for (var i = 0; i < alerts.length && i < _routineMax; i++) {
+          final error =
+              await scheduleOnce(_routineFirst + i, alerts[i].at, title, alerts[i].body);
+          if (error == null) set++;
+        }
+        for (var i = alerts.length; i < _routineMax; i++) {
           await cancel(_routineFirst + i);
         }
-        for (var i = 0; i < alerts.length && i < _routineMax; i++) {
-          await scheduleOnce(_routineFirst + i, alerts[i].at, title, alerts[i].body);
-        }
+        debugPrint('Routine alerts set: $set of ${alerts.length}');
       });
 
   // A single alert at a set time (used by the timers and the "in 1 minute" test).
