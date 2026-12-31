@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.7
+* Skip break no longer starts Focus by itself
+* Tasks due very soon still get a reminder
+* Changing reminder days keeps your one-day moves
+* Log out asks first and keeps your focused minutes
+
+
 ## 1.0.6
 * Fixed routine alerts not arriving in the background
 
