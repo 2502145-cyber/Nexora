@@ -35,8 +35,12 @@ class SchedulePicker extends StatelessWidget {
   }
 
   // Tapping a day adds or removes it. At least one day always stays.
+    // Tapping a day adds or removes it. At least one day always stays.
+  // 2026-12-31: changing days keeps the one-day moves made in Day Plan
   void _toggle(RoutineSchedule s, int day) {
-    if (s.once) return onChanged(RoutineSchedule(minutes: s.minutes, days: {day}));
+    if (s.once) {
+      return onChanged(RoutineSchedule(minutes: s.minutes, days: {day}, moved: s.moved));
+    }
     final days = Set<int>.of(s.days);
     if (days.contains(day)) {
       if (days.length == 1) return;
@@ -44,11 +48,11 @@ class SchedulePicker extends StatelessWidget {
     } else {
       days.add(day);
     }
-    onChanged(RoutineSchedule(minutes: s.minutes, days: days));
+    onChanged(RoutineSchedule(minutes: s.minutes, days: days, moved: s.moved));
   }
 
   void _set(RoutineSchedule s, Set<int> days) =>
-      onChanged(RoutineSchedule(minutes: s.minutes, days: days));
+      onChanged(RoutineSchedule(minutes: s.minutes, days: days, moved: s.moved));
 
   @override
   Widget build(BuildContext context) {

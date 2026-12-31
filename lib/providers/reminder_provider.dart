@@ -57,15 +57,18 @@ class ReminderProvider extends ChangeNotifier {
       for (final t in _tasks.list) {
         final due = t.due;
         if (t.done || due == null) continue;
-        final at = t.hasTime
+                var at = t.hasTime
             ? due.subtract(Duration(minutes: leadMin))
             : DateTime(due.year, due.month, due.day, dayOnlyHour);
+        // 2026-12-31: too late for the early reminder, so remind at the deadline itself
+        final tooLate = t.hasTime && !at.isAfter(now);
+        if (tooLate) at = due;
         if (!at.isAfter(now)) continue; // already passed
         final pick = t.id.hashCode % 3;
         final String body;
         if (!t.hasTime) {
           body = 'Due today. ${_dayLines[pick]}';
-        } else if (leadMin == 0) {
+        } else if (tooLate || leadMin == 0) {
           body = 'Due now · ${timeLabel(due)}';
         } else {
           body = 'Due in ${leadText(leadMin)} · ${timeLabel(due)}. ${_soonLines[pick]}';

@@ -236,9 +236,10 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // 2026-11-22: skip a break and go straight to focus (focus sessions can't be skipped)
+    // 2026-11-22: skip a break and go straight to focus (focus sessions can't be skipped)
+  // 2026-12-31: Focus now waits for Start, even if the break was running
   void skip() {
     if (isFocus) return;
-    final wasRunning = running;
     _timer?.cancel();
     _endsAt = null; // 2026-12-22
     cancelEnd?.call();
@@ -246,13 +247,8 @@ class PomodoroProvider extends ChangeNotifier with WidgetsBindingObserver {
     isFocus = true;
     remaining = total;
     _save(); // 2026-12-30
-    if (wasRunning) {
-      start();
-    } else {
-      notifyListeners();
-    }
+    notifyListeners();
   }
-
   void _finish() {
     _timer?.cancel();
     final endedAt = _endsAt ?? DateTime.now(); // 2026-12-22: the real end time, even if the app was asleep

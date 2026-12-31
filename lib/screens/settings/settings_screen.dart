@@ -87,7 +87,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
       });
     }
   }
-
+    // 2026-12-31: asks first, and keeps the Focus minutes already worked
+  Future<void> _logout(AuthProvider auth, PomodoroProvider p) async {
+    if (!auth.isGuest || p.underWay) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(auth.isGuest ? 'Exit guest mode?' : 'Log out?'),
+          content: Text(auth.isGuest
+              ? 'Your timer will stop. Minutes already worked are kept.'
+              : 'Reminders stop until you log in again. A running timer or routine will end, and time worked is kept.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(auth.isGuest ? 'Exit' : 'Log out')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    if (!mounted) return;
+    p.reset(); // saves the minutes while this account is still the current one
+    auth.logout();
+    Navigator.pushAndRemoveUntil(
+        context, MaterialPageRoute(builder: (_) => const AuthScreen()), (route) => false);
+  }
   // 2026-12-14: a label on the left and the current value in a mint pill on the right
   Widget _valueRow(String label, String value) => Row(children: [
         Expanded(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
@@ -286,13 +311,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)), // 2026-12-14: tap ripple follows the card
             leading: const Icon(Icons.logout_rounded),
             title: Text(auth.isGuest ? 'Exit guest mode' : 'Log out (${auth.current.username})'),
-            onTap: () {
-              auth.logout();
-              Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const AuthScreen()),
-                  (route) => false);
-            },
+                        onTap: () => _logout(auth, p), // 2026-12-31
           ),
         ),
         const SizedBox(height: 12),
